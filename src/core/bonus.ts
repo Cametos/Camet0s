@@ -1,6 +1,6 @@
 import { createGame, moves, park, send, start, type Game, type State } from './rules';
 import { fill, solve } from './solver';
-import type { Level } from './types';
+import { KINDS, type Level } from './types';
 
 /**
  * Бонусы: hint показывает верный ход, stop открывает ещё одну остановку, gull переносит любую машину
@@ -66,7 +66,7 @@ export function replay(level: Level, steps: Step[]): Position[] {
  */
 export function repaint(at: Position, random: () => number): number[] | null {
   const { game, state } = at, { vehicles } = game.level, base = vehicles.map((v) => v.color);
-  const groups = [0, 1, 2, 3, 4].map((kind) => vehicles.flatMap((v, i) => (v.kind === kind && state.inLot[i] ? [i] : [])));
+  const groups = KINDS.map((kind) => vehicles.flatMap((v, i) => (v.kind === kind && state.inLot[i] ? [i] : [])));
   const options = Array.from({ length: 60 }, () => {
     const colors = base.slice();
     for (const group of groups) for (let i = group.length - 1; i > 0; i--) {

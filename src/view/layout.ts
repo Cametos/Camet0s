@@ -4,7 +4,7 @@ import { resample, type Pt } from '../core/shapes';
 import type { Level } from '../core/types';
 
 /** Координаты сцены: x вправо, z (в точках это y) вниз по экрану */
-export const ROAD_WIDTH = 2.45;
+export const ROAD_WIDTH = 2.16;
 /** Остановки стоят наискосок: машина смотрит вверх и немного влево */
 export const TILT = 0.36, STOP_ANGLE = -Math.PI / 2 - TILT;
 /** Точка на оси остановки: `ahead` вперёд от её центра */
@@ -61,7 +61,7 @@ export function layoutOf(level: Level): Layout {
     figure, center,
     field: { x: 0, z: 12.55, w: 13.3, h: 25.3 },
     roads: figure.entries.map((e) => entryRoad(figure, e, center)),
-    stops: [...Array.from({ length: level.stops }, (_, i) => i), -1, level.stops].map((i) => ({ x: center.x + (i - (level.stops - 1) / 2) * 1.8, y: STOP_Z })),
+    stops: [...Array.from({ length: level.stops }, (_, i) => i), -1, level.stops].map((i) => ({ x: center.x + (i - (level.stops - 1) / 2) * 2, y: STOP_Z })),
     outZ: OUT_Z, laneZ: LANE_Z,
     lot: { ...lot, scale, ring: Math.min(RING, reach * scale + 0.55) },
   };

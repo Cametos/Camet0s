@@ -71,7 +71,7 @@ export function paintGround(level: Level, l: Layout, theme: Theme, shadows: (c: 
     c.lineCap = 'round';
   }
   // Островок повторяет форму фигуры
-  trace(normalized(level.figure).map((p) => ({ x: center.x + p.x * 1.62, y: center.y + p.y * 0.66 })));
+  trace(normalized(level.figure).map((p) => ({ x: center.x + p.x * 1.72, y: center.y + p.y * 0.76 })));
   stroke(theme.edge, 0.44); stroke(CURB, 0.28);
   c.fillStyle = EMBLEM[level.figure]; c.fill();
   decorate(c, level.figure, center);
@@ -85,7 +85,7 @@ export function paintGround(level: Level, l: Layout, theme: Theme, shadows: (c: 
   const lineZ = (l.outZ + l.laneZ) / 2;
   c.setLineDash([0.45, 0.4]); c.lineCap = 'butt';
   for (const side of [-1, 1]) {
-    const inner = center.x + side * (l.stops.length * 0.95 + 0.2), outer = side < 0 ? x0 : x1;
+    const inner = center.x + side * (l.stops.length + 0.3), outer = side < 0 ? x0 : x1;
     c.beginPath(); c.moveTo(inner, lineZ); c.lineTo(outer, lineZ); stroke(LINE, 0.07);
   }
   c.setLineDash([]);

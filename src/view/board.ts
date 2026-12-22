@@ -15,7 +15,7 @@ import type { SoundName } from './sound';
 import { themeOf } from './theme';
 
 /** До остановки не дольше секунды, даже из дальнего ряда */
-const SPEED = 24, LONGEST = 1, SHORTEST = 0.6, SHOULDER = 0.56, JOIN = 0.6, STAGGER = 0.07;
+const SPEED = 24, LONGEST = 1, SHORTEST = 0.6, SHOULDER = 0.47, JOIN = 0.6, STAGGER = 0.07;
 
 interface Drive { bus: Bus; into: Track; out: Track; puffAt: number; stopped: boolean; cheered: boolean }
 interface Bump { car: number; other: number; distance: number; at: number; hitAt: number; hit: boolean }
@@ -258,7 +258,7 @@ export class Board {
     this.addDrive(this.sim.send(i, stop));
     this.flash.delete(i);
     this.fleet.paint(i, 0);
-    this.onSound('start', this.level.vehicles[i].kind / 4);
+    this.onSound('start', this.level.vehicles[i].kind / 3);
     return 'sent';
   }
 
@@ -357,7 +357,7 @@ export class Board {
       this.effects.puff(p.x - Math.cos(p.angle) * 0.8, p.y - Math.sin(p.angle) * 0.8);
     };
     if (t >= bus.leaveAt) {
-      if (!d.cheered) { d.cheered = true; const s = this.layout.stops[bus.stop]; this.effects.cheer(s.x, s.y); this.onSound('full'); this.onSound('start', v.kind / 4); }
+      if (!d.cheered) { d.cheered = true; const s = this.layout.stops[bus.stop]; this.effects.cheer(s.x, s.y); this.onSound('full'); this.onSound('start', v.kind / 3); }
       // Мягкий разгон, затем ровная скорость
       const go = t - bus.leaveAt, way = 0.01 + (go < 1 ? 8.5 * go ** 2.2 : 8.5 + 18.7 * (go - 1));
       if (way > d.out.length - 0.5) { this.fleet.hide(i); this.drives.delete(i); return; }

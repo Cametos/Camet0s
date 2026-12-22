@@ -19,7 +19,7 @@ const along = (points: Curve, x: number) => {
  * Надутая оболочка вдоль машины: сечение круглое по углам, нос и корма закруглены.
  * `top` задаёт верх по длине, `soft` округлость сечения (2 овал, больше: ближе к коробке).
  */
-function shell(from: number, to: number, bottom: number, top: Curve, half: number, { soft = 3.6, ends = 4, narrow = 0, steps = 12, ring = 16 } = {}) {
+function shell(from: number, to: number, bottom: number, top: Curve, half: number, { soft = 3.6, ends = 4, narrow = 0, steps = 11, ring = 14 } = {}) {
   const position: number[] = [], index: number[] = [], pow = (v: number, k: number) => Math.sign(v) * Math.abs(v) ** k;
   for (let i = 0; i <= steps; i++) {
     // К концам шаг мельче, чтобы скругление было гладким
@@ -52,7 +52,7 @@ function tone(g: THREE.BufferGeometry, color: string, shade: (y: number) => numb
 }
 
 /** Круглая деталь: фара, фонарь, зеркало */
-const bean = (x: number, y: number, z: number, l: number, h: number, w: number) => new THREE.SphereGeometry(0.5, 8, 6).scale(l, h, w).translate(x, y, z);
+const bean = (x: number, y: number, z: number, l: number, h: number, w: number) => new THREE.SphereGeometry(0.5, 7, 5).scale(l, h, w).translate(x, y, z);
 
 function arrow(x: number, y: number, length: number): THREE.BufferGeometry {
   const s = new THREE.Shape(), a = length / 2, w = Math.min(0.085, length * 0.11), h = Math.min(0.25, length * 0.33), n = Math.min(0.29, length * 0.42);
@@ -60,7 +60,7 @@ function arrow(x: number, y: number, length: number): THREE.BufferGeometry {
   return new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2).translate(x, y, 0);
 }
 
-const WHITE = '#ffffff', RED = '#ff2436', LAMP = '#fff6cf', GLASS = '#3c4568', TYRE = '#232840', RIM = '#c9d1e2';
+const WHITE = '#ffffff', RED = '#ff2436', LAMP = '#fff6cf', GLASS = '#3c4568', TYRE = '#232840', RIM = '#c9d1e2', CHROME = '#e3e8f2';
 
 /** Модель смотрит вдоль +x. Части: кузов цвета машины, стёкла и колёса, огни, стрелка. */
 function model(kind: Kind) {
@@ -70,67 +70,76 @@ function model(kind: Kind) {
   const body = (g: THREE.BufferGeometry, lo = 0.1, hi = 0.75) => paint.push(tone(g, WHITE, (y) => 0.66 + 0.34 * Math.min(1, Math.max(0, (y - lo) / (hi - lo)))));
   const roof = (g: THREE.BufferGeometry) => paint.push(tone(g, WHITE));
   const glass = (g: THREE.BufferGeometry) => dark.push(tone(g, GLASS));
-  const wheels = (axle: number, r: number) => {
-    for (const x of [-axle, axle]) for (const z of [-1, 1]) {
-      dark.push(tone(new THREE.CylinderGeometry(r, r, 0.17, 14).rotateX(Math.PI / 2).translate(x, r, z * (H - 0.05)), TYRE));
-      dark.push(tone(new THREE.CylinderGeometry(r * 0.5, r * 0.5, 0.03, 8).rotateX(Math.PI / 2).translate(x, r, z * (H + 0.045)), RIM));
+  const chrome = (x: number, y: number, z: number, l: number, h: number, w: number) => dark.push(tone(new THREE.BoxGeometry(l, h, w).translate(x, y, z), CHROME));
+  const wheels = (axle: number, r: number, shift = 0) => {
+    for (const x of [shift - axle, shift + axle]) for (const z of [-1, 1]) {
+      dark.push(tone(new THREE.CylinderGeometry(r, r, 0.17, 11).rotateX(Math.PI / 2).translate(x, r, z * (H - 0.06)), TYRE));
+      dark.push(tone(new THREE.CircleGeometry(r * 0.55, 9).rotateY(z > 0 ? 0 : Math.PI).translate(x, r, z * (H + 0.032)), RIM));
     }
   };
   /** Фары спереди, красные фонари сзади */
   const lamps = (front: number, rear: number, tall = 0.16) => {
     for (const z of [-1, 1]) {
-      light.push(tone(bean(L - 0.05, front, z * 0.27, 0.14, 0.15, 0.2), LAMP));
-      light.push(tone(bean(-L + 0.035, rear, z * 0.29, 0.15, tall, 0.2), RED));
+      light.push(tone(bean(L - 0.02, front, z * 0.29, 0.1, 0.15, 0.17), LAMP));
+      light.push(tone(new THREE.BoxGeometry(0.08, tall, 0.13).translate(-L + 0.01, rear, z * 0.32), RED));
     }
   };
+  /** Стойки между окнами */
+  const pillars = (at: number[], top: number, half: number, narrow: number) => {
+    for (const x of at) body(shell(x - 0.04, x + 0.04, 0.66, [[-L, top], [L, top]], half, { soft: 7, ends: 9, steps: 2, ring: 10, narrow }));
+  };
   if (kind === 0) {
-    // Такси: круглый капот и багажник, на крыше табличка
-    wheels(L * 0.58, 0.19);
-    body(shell(-L, L, 0.12, [[-L, 0.6], [-L * 0.5, 0.7], [L * 0.3, 0.7], [L, 0.54]], H));
-    glass(shell(-L * 0.78, L * 0.58, 0.42, [[-L * 0.78, 0.8], [-L * 0.35, 1.08], [L * 0.1, 1.08], [L * 0.58, 0.72]], H * 0.92, { narrow: 0.16, ends: 3.2, steps: 10 }));
-    roof(shell(-L * 0.6, L * 0.3, 0.86, [[-L * 0.6, 1.14], [L * 0.3, 1.14]], H * 0.78, { soft: 3, ends: 3.4, steps: 8, ring: 12 }));
-    light.push(tone(shell(-L * 0.62, -L * 0.24, 1.12, [[-L, 1.34], [L, 1.34]], 0.29, { ends: 5, steps: 6, ring: 10 }), '#ffd21f'));
-    lamps(0.42, 0.5);
-    mark = arrow(L * 0.09, 1.155, 0.46);
+    // Такси в духе старых седанов: длинный капот, отдельный багажник, угловатый салон, хром и шашечки
+    wheels(L * 0.6, 0.2, -0.02);
+    body(shell(-L, L, 0.15, [[-L, 0.58], [-L * 0.5, 0.62], [L * 0.4, 0.62], [L, 0.57]], H, { soft: 6, ends: 9 }));
+    // Рёбра вдоль крыльев
+    for (const z of [-1, 1]) roof(shell(-L * 0.99, L * 0.99, 0.52, [[-L, 0.66], [L, 0.65]], 0.05, { soft: 3, ends: 10, steps: 4, ring: 6 }).translate(0, 0, z * (H - 0.065)));
+    glass(shell(-L * 0.62, L * 0.32, 0.5, [[-L * 0.62, 0.72], [-L * 0.42, 1], [L * 0.08, 1], [L * 0.32, 0.72]], H * 0.9, { soft: 6, narrow: 0.17, ends: 9, steps: 9, ring: 12 }));
+    roof(shell(-L * 0.47, L * 0.13, 0.94, [[-L, 1.05], [L, 1.05]], H * 0.77, { soft: 4, ends: 7, steps: 8, ring: 12 }));
+    pillars([-L * 0.17], 1, H * 0.905, 0.165);
+    for (const z of [-1, 1]) {
+      for (let i = 0; i < 9; i++) dark.push(tone(new THREE.BoxGeometry(0.1, 0.09, 0.02).translate(-0.4 + i * 0.1, 0.46, z * (H + 0.005)), i % 2 ? '#ffffff' : '#1d2136'));
+      chrome(0, 0.34, z * (H + 0.002), L * 1.7, 0.03, 0.02);
+    }
+    // Бамперы и решётка
+    for (const side of [-1, 1]) chrome(side * (L + 0.005), 0.27, 0, 0.09, 0.09, H * 2.02);
+    chrome(L - 0.005, 0.44, 0, 0.05, 0.15, 0.36);
+    for (const z of [-0.12, -0.04, 0.04, 0.12]) dark.push(tone(new THREE.BoxGeometry(0.02, 0.11, 0.03).translate(L + 0.025, 0.44, z), GLASS));
+    light.push(tone(shell(-L * 0.17 - 0.13, -L * 0.17 + 0.13, 1.03, [[-L, 1.24], [L, 1.24]], 0.3, { soft: 6, ends: 8, steps: 5, ring: 10 }), '#ffd21f'));
+    lamps(0.45, 0.48, 0.2);
+    mark = arrow(L * 0.65, 0.632, 0.54);
   } else if (kind === 1) {
-    // Минивэн: короткий нос, высокая длинная крыша
-    wheels(L * 0.6, 0.2);
-    body(shell(-L, L, 0.12, [[-L, 0.76], [L * 0.35, 0.78], [L, 0.58]], H * 1.02));
-    glass(shell(-L * 0.95, L * 0.78, 0.5, [[-L * 0.95, 1.2], [L * 0.2, 1.22], [L * 0.78, 0.8]], H * 0.97, { narrow: 0.12, ends: 4.5, steps: 10 }));
-    roof(shell(-L * 0.9, L * 0.42, 1, [[-L * 0.9, 1.31], [L * 0.42, 1.3]], H * 0.88, { soft: 3, ends: 4, steps: 8, ring: 12 }));
-    for (const x of [-L * 0.32, L * 0.2]) body(shell(x - 0.05, x + 0.05, 0.6, [[-L, 1.2], [L, 1.2]], H * 0.985, { ends: 8, steps: 4, ring: 10, narrow: 0.1 }));
-    lamps(0.44, 0.74, 0.3);
-    mark = arrow(-L * 0.24, 1.325, 0.92);
+    // Минивэн: короткий капот, ровная длинная крыша с рейлингами
+    wheels(L * 0.62, 0.21);
+    body(shell(-L, L, 0.14, [[-L, 0.72], [L * 0.45, 0.72], [L, 0.6]], H * 1.02, { soft: 5.5, ends: 8 }));
+    glass(shell(-L * 0.96, L * 0.74, 0.55, [[-L * 0.96, 1.14], [L * 0.36, 1.16], [L * 0.74, 0.76]], H * 0.97, { soft: 5.5, narrow: 0.12, ends: 9, steps: 9, ring: 12 }));
+    roof(shell(-L * 0.93, L * 0.46, 1.02, [[-L, 1.25], [L, 1.25]], H * 0.88, { soft: 4.5, ends: 8, steps: 7, ring: 12 }));
+    pillars([-L * 0.34, L * 0.14], 1.14, H * 0.99, 0.11);
+    for (const z of [-1, 1]) chrome(-L * 0.24, 1.275, z * H * 0.68, L * 1.1, 0.035, 0.03);
+    for (const side of [-1, 1]) chrome(side * (L + 0.002), 0.27, 0, 0.07, 0.08, H * 1.9);
+    lamps(0.47, 0.72, 0.28);
+    mark = arrow(-L * 0.24, 1.262, 0.95);
   } else if (kind === 2) {
-    // Пикап: круглая кабина на двоих впереди, сзади открытый кузов
+    // Микроавтобус: высокий, со скошенным лобовым стеклом
     wheels(L * 0.62, 0.22);
-    body(shell(-L, L, 0.14, [[-L, 0.62], [L * 0.3, 0.64], [L, 0.6]], H * 1.02));
-    glass(shell(-L * 0.06, L * 0.72, 0.48, [[-L * 0.06, 1.1], [L * 0.3, 1.14], [L * 0.72, 0.74]], H * 0.93, { narrow: 0.15, ends: 3.6, steps: 10 }));
-    roof(shell(-L * 0.02, L * 0.5, 0.92, [[-L, 1.22], [L, 1.22]], H * 0.8, { soft: 3, ends: 3.4, steps: 8, ring: 12 }));
-    for (const z of [-1, 1]) body(shell(-L * 0.99, -L * 0.02, 0.5, [[-L, 0.86], [L, 0.86]], 0.055, { ends: 6, steps: 5, ring: 8 }).translate(0, 0, z * (H - 0.045)));
-    body(shell(-L, -L + 0.12, 0.5, [[-L, 0.86], [L, 0.86]], H, { ends: 6, steps: 4, ring: 10 }));
-    glass(new THREE.BoxGeometry(L * 0.86, 0.04, H * 1.68).translate(-L * 0.5, 0.65, 0));
-    lamps(0.44, 0.66, 0.24);
-    mark = arrow(-L * 0.49, 0.69, 0.84);
-  } else if (kind === 3) {
-    // Микроавтобус: высокий, со скошенным носом
-    wheels(L * 0.62, 0.22);
-    body(shell(-L, L, 0.14, [[-L, 0.86], [L * 0.5, 0.86], [L, 0.66]], H * 1.04, { soft: 4.5, ends: 6 }));
-    glass(shell(-L * 0.97, L * 0.9, 0.55, [[-L * 0.97, 1.34], [L * 0.5, 1.36], [L * 0.9, 0.9]], H * 1, { soft: 4.5, narrow: 0.08, ends: 6, steps: 10 }));
-    roof(shell(-L * 0.95, L * 0.66, 1.16, [[-L, 1.48], [L, 1.48]], H * 0.94, { soft: 3.4, ends: 5, steps: 8, ring: 12 }));
-    for (const x of [-L * 0.5, -L * 0.08, L * 0.34]) body(shell(x - 0.045, x + 0.045, 0.7, [[-L, 1.36], [L, 1.36]], H * 1.015, { soft: 4.5, ends: 8, steps: 4, ring: 10, narrow: 0.07 }));
-    lamps(0.48, 0.8, 0.34);
-    mark = arrow(-L * 0.12, 1.495, 1.2);
+    body(shell(-L, L, 0.14, [[-L, 0.82], [L * 0.6, 0.82], [L, 0.68]], H * 1.04, { soft: 6.5, ends: 10 }));
+    glass(shell(-L * 0.98, L * 0.91, 0.58, [[-L * 0.98, 1.3], [L * 0.6, 1.32], [L * 0.91, 0.86]], H, { soft: 6.5, narrow: 0.08, ends: 11, steps: 9, ring: 12 }));
+    roof(shell(-L * 0.965, L * 0.68, 1.18, [[-L, 1.43], [L, 1.43]], H * 0.94, { soft: 5, ends: 10, steps: 7, ring: 12 }));
+    pillars([-L * 0.52, -L * 0.1, L * 0.32], 1.31, H * 1.015, 0.075);
+    for (const side of [-1, 1]) chrome(side * (L + 0.002), 0.27, 0, 0.07, 0.09, H * 1.95);
+    lamps(0.48, 0.8, 0.32);
+    mark = arrow(-L * 0.14, 1.443, 1.25);
   } else {
     // Автобус: длинный, с поясом окон и двумя люками
     wheels(L * 0.64, 0.23);
-    body(shell(-L, L, 0.14, [[-L, 0.9], [L, 0.88]], H * 1.06, { soft: 5, ends: 9 }));
-    glass(shell(-L * 0.985, L * 0.99, 0.6, [[-L, 1.42], [L, 1.42]], H * 1.02, { soft: 5, narrow: 0.05, ends: 9, steps: 10 }));
-    roof(shell(-L * 0.98, L * 0.95, 1.24, [[-L, 1.58], [L, 1.58]], H * 0.99, { soft: 3.6, ends: 8, steps: 10, ring: 14 }));
-    for (let i = -3; i <= 3; i++) body(shell(i * L * 0.27 - 0.045, i * L * 0.27 + 0.045, 0.7, [[-L, 1.42], [L, 1.42]], H * 1.035, { soft: 5, ends: 8, steps: 4, ring: 10, narrow: 0.045 }));
-    for (const x of [-L * 0.7, L * 0.68]) light.push(tone(shell(x - 0.17, x + 0.17, 1.5, [[-L, 1.63], [L, 1.63]], 0.2, { ends: 5, steps: 5, ring: 8 }), '#eef2fa'));
-    lamps(0.5, 0.86, 0.36);
-    mark = arrow(0, 1.595, 1.3);
+    body(shell(-L, L, 0.14, [[-L, 0.86], [L, 0.86]], H * 1.06, { soft: 7, ends: 14 }));
+    glass(shell(-L * 0.988, L * 0.99, 0.6, [[-L, 1.38], [L, 1.38]], H * 1.02, { soft: 7, narrow: 0.05, ends: 14, steps: 7, ring: 12 }));
+    roof(shell(-L * 0.985, L * 0.96, 1.24, [[-L, 1.53], [L, 1.53]], H * 0.99, { soft: 5.5, ends: 13, steps: 7, ring: 12 }));
+    pillars([-3, -2, -1, 0, 1, 2, 3].map((i) => i * L * 0.27), 1.37, H * 1.035, 0.045);
+    for (const x of [-L * 0.7, L * 0.68]) light.push(tone(shell(x - 0.17, x + 0.17, 1.46, [[-L, 1.58], [L, 1.58]], 0.2, { soft: 6, ends: 8, steps: 5, ring: 8 }), '#eef2fa'));
+    for (const side of [-1, 1]) chrome(side * (L + 0.002), 0.28, 0, 0.07, 0.1, H * 2);
+    lamps(0.48, 0.84, 0.34);
+    mark = arrow(0, 1.543, 1.35);
   }
   return [mergeGeometries(paint), mergeGeometries(dark), mergeGeometries(light), tone(mark, WHITE)];
 }
@@ -149,7 +158,7 @@ function taxiSign() {
   map.anisotropy = 4;
   const L = LENGTH[0] / 2 - 0.04;
   // Читается, если смотреть вслед машине
-  sign = { geometry: new THREE.PlaneGeometry(0.5, 0.2).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2).translate(-L * 0.43, 1.348, 0), material: new THREE.MeshBasicMaterial({ map, toneMapped: false }) };
+  sign = { geometry: new THREE.PlaneGeometry(0.54, 0.215).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2).translate(-L * 0.17, 1.247, 0), material: new THREE.MeshBasicMaterial({ map, toneMapped: false }) };
   return sign;
 }
 
@@ -159,7 +168,7 @@ const ARROW = 3, PARKED_WIDER = 0.3;
 /** Из скольких следов складывается тень */
 const TRACE = 6;
 /** Высота крыши, от неё зависит длина тени */
-export const HEIGHT = [1.14, 1.31, 1.22, 1.48, 1.58];
+export const HEIGHT = [1.05, 1.25, 1.43, 1.53];
 
 /** Все машины одного вида рисуются несколькими вызовами, сколько бы их ни было */
 export class Fleet {

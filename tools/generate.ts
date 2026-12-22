@@ -34,7 +34,7 @@ const recipe = (i: number): Recipe => ({
   pattern: PATTERNS[i % PATTERNS.length],
   figure: FIGURES[i % FIGURES.length],
   roads: i < 2 ? 1 : i % 5 === 4 ? 3 : 2,
-  stops: 5,
+  stops: 4,
   open: i < 2 ? 2 : i < 4 ? 3 : 4,
   block: i < 4 ? 6 : 10,
 });

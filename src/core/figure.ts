@@ -2,7 +2,7 @@ import { normalized, resample, type Pt } from './shapes';
 import type { ShapeName } from './types';
 
 /** Размеры фигуры в единицах сцены. Они задают вместимость, поэтому живут рядом с правилами. */
-export const FIGURE = { rx: 3.1, rz: 2.1, pitch: 0.74, speed: 2.05 };
+export const FIGURE = { rx: 3.1, rz: 2.1, pitch: 0.7, speed: 2 };
 const POINTS = 480;
 
 export interface Figure {
@@ -33,15 +33,32 @@ function smooth(p: Pt[], radius: number, closed: boolean): Pt[] {
 
 export const smoothLine = (p: Pt[], radius: number) => smooth(p, radius, false);
 
+/** Самый крутой поворот средней линии. Половина ряда должна помещаться внутри него. */
+const TURN_RADIUS = 1.3;
+export function tightest(p: Pt[]): number {
+  const n = p.length, step = 10;
+  return Math.min(...p.map((b, i) => {
+    const a = p[(i - step + n) % n], c = p[(i + step) % n];
+    const turn = Math.abs((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x));
+    return (Math.hypot(b.x - a.x, b.y - a.y) * Math.hypot(c.x - b.x, c.y - b.y) * Math.hypot(c.x - a.x, c.y - a.y)) / (2 * turn + 1e-9);
+  }));
+}
+
+/** Вернуть контур к прежним размерам после сглаживания */
+function fit(p: Pt[]): Pt[] {
+  const xs = p.map((q) => q.x), ys = p.map((q) => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  return p.map((q) => ({ x: (((q.x - x0) / (x1 - x0)) * 2 - 1) * FIGURE.rx, y: (((q.y - y0) / (y1 - y0)) * 2 - 1) * FIGURE.rz }));
+}
+
 const cache = new Map<string, Figure>();
 
 export function figureOf(shape: ShapeName, roads: number): Figure {
   const key = `${shape}${roads}`;
   const known = cache.get(key);
   if (known) return known;
-  const rough = resample(normalized(shape).map((p) => ({ x: p.x * FIGURE.rx, y: p.y * FIGURE.rz })), POINTS);
-  // Четверо в ряд не пройдут острый угол, поэтому контур слегка скруглён.
-  const path = resample(smooth(rough, 9, true), POINTS);
+  let path = resample(normalized(shape).map((p) => ({ x: p.x * FIGURE.rx, y: p.y * FIGURE.rz })), POINTS);
+  // Четверо в ряд не пройдут острый угол: контур скругляется, пока самый крутой поворот не станет достаточно плавным
+  for (let k = 0; k < 60 && (!k || tightest(path) < TURN_RADIUS); k++) path = resample(fit(smooth(path, 9, true)), POINTS);
   const length = path.reduce((s, a, i) => {
     const b = path[(i + 1) % POINTS];
     return s + Math.hypot(b.x - a.x, b.y - a.y);

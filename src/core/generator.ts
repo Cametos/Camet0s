@@ -72,7 +72,7 @@ function fillLot(r: Rng, recipe: Recipe): { vehicles: Vehicle[]; size: number } 
     spots.sort((a, b) => a.d - b.d);
     for (const spot of spots) {
       // Сначала пробуем крупную машину; маленькими заполняем не каждый остаток, иначе они займут всё
-      const wish = pick(r, [0, 1, 1, 2, 2, 3, 3, 4, 4] as Kind[]);
+      const wish = pick(r, [0, 0, 0, 1, 1, 1, 2, 2, 3] as Kind[]);
       const kinds = KINDS.filter((k) => k <= wish).reverse().filter((k) => k === wish || r() < 0.3);
       search: for (const kind of kinds) {
         for (const axis of shuffle(r, [0, 2])) {

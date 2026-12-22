@@ -24,7 +24,7 @@ let player: Player = players.current!;
 const save = () => players.save();
 
 /** Видна в меню уровней: по ней понятно, не открыта ли старая копия */
-const VERSION = 12;
+const VERSION = 13;
 
 const canvas = $<HTMLCanvasElement>('scene');
 // На телефонах аппаратное сглаживание почти бесплатно. Встроенной графике компьютера оно стоит
