@@ -33,6 +33,13 @@ export class Effects {
       this.add({ x, y: 0.4, z, vx: Math.cos(a) * 1.1, vy: 0.4, vz: Math.sin(a) * 1.1, life: 0.5, size: 0.075, color: DUST, fall: 0 });
     }
   }
+  /** Цветные капли от краски */
+  splash(x: number, z: number, color: number) {
+    for (let i = 0; i < 7; i++) {
+      const a = Math.random() * Math.PI * 2, v = 0.8 + Math.random();
+      this.add({ x, y: 1, z, vx: Math.cos(a) * v, vy: 2 + Math.random() * 1.5, vz: Math.sin(a) * v, life: 0.55, size: 0.09, color: this.confetti[color], fall: 7 });
+    }
+  }
   cheer(x: number, z: number) {
     for (let i = 0; i < 22; i++) {
       const a = Math.random() * Math.PI * 2, v = 0.6 + Math.random() * 1.8;

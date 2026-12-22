@@ -1,4 +1,4 @@
-export type SoundName = 'start' | 'stop' | 'pop' | 'full' | 'bump' | 'busy' | 'win';
+export type SoundName = 'start' | 'stop' | 'pop' | 'full' | 'bump' | 'busy' | 'win' | 'coin' | 'gull' | 'roll' | 'magic' | 'tap';
 
 /** Все звуки собираются на лету, поэтому в игре нет ни одной записи */
 export class Sound {
@@ -78,6 +78,18 @@ export class Sound {
       this.hiss(t, 900, 0.14, 0.5);
     } else if (name === 'busy') {
       [330, 262].forEach((f, i) => this.tone(t + i * 0.13, 'triangle', f, f, 0.2, 0.26, 0.01));
+    } else if (name === 'coin') {
+      [988, 1319].forEach((f, i) => this.tone(t + i * 0.07, 'triangle', f, f, i ? 0.3 : 0.12, 0.2, 0.004));
+    } else if (name === 'gull') {
+      // Два коротких крика чайки
+      [0, 0.24].forEach((d) => { this.tone(t + d, 'triangle', 1500, 950, 0.2, 0.2, 0.03); this.tone(t + d, 'sawtooth', 1480, 930, 0.18, 0.05, 0.03, 2600); });
+    } else if (name === 'roll') {
+      this.hiss(t, 1100, 0.5, 0.3);
+      [392, 494, 587, 698, 784].forEach((f, i) => this.tone(t + i * 0.2, 'sine', f, f * 1.12, 0.26, 0.2, 0.02));
+    } else if (name === 'magic') {
+      [659, 880, 1109, 1319].forEach((f, i) => this.tone(t + i * 0.06, 'sine', f, f, 0.32, 0.18, 0.006));
+    } else if (name === 'tap') {
+      this.tone(t, 'sine', 620, 820, 0.06, 0.16, 0.004);
     } else {
       [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(t + i * 0.11, 'triangle', f, f, i === 4 ? 0.7 : 0.3, 0.17, 0.006));
     }

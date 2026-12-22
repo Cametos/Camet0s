@@ -5,7 +5,7 @@ import type { Level, ShapeName } from '../core/types';
 import { ROAD_WIDTH, type Layout } from './layout';
 import type { Theme } from './theme';
 
-const PX = 72, PAD = { top: 4, side: 1, bottom: 0.6 };
+const PX = 72, PAD = { top: 4, side: 3.2, bottom: 0.6 };
 const ASPHALT = '#69718a', LINE = '#f4f7fb', CURB = '#ffffff', PAVING = '#e4e7ee';
 const EMBLEM: Record<ShapeName, string> = {
   circle: '#58bfe8', heart: '#ff7d99', diamond: '#ffc22e', camera: '#8c9ff5', car: '#ff9a5c', bus: '#ffcf3f', square: '#b69af0',
@@ -80,20 +80,12 @@ export function paintGround(level: Level, l: Layout, theme: Theme, shadows: (c: 
   for (let k = -2; k <= 2; k++) rect(center.x + k * 0.34 - 0.1, top + 0.08, 0.2, 0.92, LINE);
 
   // Места остановки: рамка, жёлтый край и надпись
-  for (const p of l.stops) {
-    c.beginPath(); c.roundRect(p.x - 0.8, p.y - 1.5, 1.6, 3, 0.2); c.fillStyle = '#565d75'; c.fill(); stroke(LINE, 0.07);
-    c.beginPath(); c.moveTo(p.x - 0.6, p.y - 1.5); c.lineTo(p.x + 0.6, p.y - 1.5); stroke('#ffc928', 0.13);
-    c.save();
-    c.translate(p.x, p.y); c.rotate(-Math.PI / 2);
-    c.font = '800 0.62px Rubik, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillStyle = '#7d859e'; c.fillText('BUS', 0, 0.03);
-    c.restore();
-  }
+  l.stops.forEach((p, i) => paintStop(c, p.x, p.y, i < level.stops ? 'usual' : i === level.stops ? 'gull' : 'closed'));
   // Полосы движения
   const lineZ = (l.outZ + l.laneZ) / 2;
   c.setLineDash([0.45, 0.4]); c.lineCap = 'butt';
   for (const side of [-1, 1]) {
-    const inner = center.x + side * (l.stops.length * 1.05 + 0.4), outer = side < 0 ? x0 : x1;
+    const inner = center.x + side * (l.stops.length * 0.95 + 0.2), outer = side < 0 ? x0 : x1;
     c.beginPath(); c.moveTo(inner, lineZ); c.lineTo(outer, lineZ); stroke(LINE, 0.07);
   }
   c.setLineDash([]);
@@ -120,6 +112,47 @@ export function paintGround(level: Level, l: Layout, theme: Theme, shadows: (c: 
   return mesh;
 }
 
+
+/** Место остановки: обычное, золотое для чайки или ещё закрытое с плюсом */
+function paintStop(c: CanvasRenderingContext2D, x: number, z: number, kind: 'usual' | 'gull' | 'closed') {
+  const edge = kind === 'gull' ? '#ffc928' : LINE;
+  c.save();
+  c.translate(x, z);
+  if (kind === 'closed') c.globalAlpha = 0.75;
+  c.beginPath(); c.roundRect(-0.76, -1.5, 1.52, 3, 0.2); c.fillStyle = kind === 'gull' ? '#6a6350' : '#565d75'; c.fill();
+  if (kind === 'closed') c.setLineDash([0.26, 0.2]);
+  c.strokeStyle = edge; c.lineWidth = 0.07; c.stroke();
+  c.setLineDash([]);
+  if (kind === 'closed') {
+    c.fillStyle = '#5fd68a';
+    c.beginPath(); c.roundRect(-0.36, -0.1, 0.72, 0.2, 0.08); c.roundRect(-0.1, -0.36, 0.2, 0.72, 0.08); c.fill();
+  } else if (kind === 'gull') {
+    // Силуэт чайки в полёте
+    c.strokeStyle = edge; c.lineWidth = 0.16;
+    c.beginPath(); c.moveTo(-0.5, 0.02); c.quadraticCurveTo(-0.27, -0.38, 0, 0.08); c.quadraticCurveTo(0.27, -0.38, 0.5, 0.02); c.stroke();
+  } else {
+    c.beginPath(); c.moveTo(-0.56, -1.5); c.lineTo(0.56, -1.5); c.strokeStyle = '#ffc928'; c.lineWidth = 0.13; c.stroke();
+    c.rotate(-Math.PI / 2);
+    c.font = '800 0.62px Rubik, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = '#7d859e'; c.fillText('BUS', 0, 0.03);
+  }
+  c.restore();
+}
+
+/** Открытая дополнительная остановка ложится поверх закрытой */
+export function openedStop(at: Pt): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
+  const canvas = document.createElement('canvas'), W = 1.7, H = 3.2;
+  canvas.width = W * PX; canvas.height = H * PX;
+  const c = canvas.getContext('2d')!;
+  c.scale(PX, PX);
+  paintStop(c, W / 2, H / 2, 'usual');
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map, transparent: true, toneMapped: false }));
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(at.x, 0.01, at.y);
+  return mesh;
+}
 
 /** Пара деталей на островке, чтобы фигура узнавалась */
 function decorate(c: CanvasRenderingContext2D, shape: ShapeName, { x, y }: Pt) {

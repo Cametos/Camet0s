@@ -107,7 +107,7 @@ const models = KINDS.map(model);
 /** Из скольких следов складывается тень */
 const TRACE = 6;
 /** Высота крыши, от неё зависит длина тени */
-const HEIGHT = [1.12, 1.3, 1.23, 1.46, 1.6];
+export const HEIGHT = [1.12, 1.3, 1.23, 1.46, 1.6];
 
 /** Тёмный текст читается на светлых цветах, белый на остальных */
 export const darkText = (color: number) => ['#ffcb05', '#ff7fc8', '#17c9c4', '#a6e01e', '#ff7a12'].includes(COLORS[color]);
@@ -149,15 +149,15 @@ export class Fleet {
     vehicles.forEach((_, i) => this.paint(i, 0));
   }
 
-  place(i: number, x: number, z: number, angle: number, scale: number, squash = 1) {
+  place(i: number, x: number, z: number, angle: number, scale: number, squash = 1, y = 0) {
     const { kind, n } = this.slot[i];
     this.q.setFromAxisAngle(this.up, -angle);
-    this.m.compose(this.p.set(x, 0, z), this.q, this.s.set(scale, scale * squash, scale));
+    this.m.compose(this.p.set(x, y, z), this.q, this.s.set(scale, scale * squash, scale));
     for (const mesh of this.meshes.get(kind)!) { mesh.setMatrixAt(n, this.m); mesh.instanceMatrix.needsUpdate = true; }
     // Несколько следов от колёс до крыши складываются в одну вытянутую тень
     const long = LENGTH[kind] * 0.96 * scale, wide = 0.75 * scale;
     for (let k = 0; k < TRACE; k++) {
-      const h = (k / (TRACE - 1)) * HEIGHT[kind] * scale;
+      const h = y + (k / (TRACE - 1)) * HEIGHT[kind] * scale;
       this.m.compose(this.p.set(x + SHADOW.x * h, 0.03, z + SHADOW.z * h), this.q, this.s.set(long, 1, wide));
       this.shadow.setMatrixAt(i * TRACE + k, this.m);
     }
@@ -165,6 +165,8 @@ export class Fleet {
   }
 
   hide(i: number) { this.place(i, 0, -500, 0, 0.0001); }
+
+  recolor(i: number, color: number) { this.slot[i].color.set(COLORS[color]); this.paint(i, 0); }
 
   /** `flash` от 0 до 1 высветляет кузов */
   paint(i: number, flash: number) {

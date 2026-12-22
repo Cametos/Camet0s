@@ -3,7 +3,7 @@ import { moves, send, status, type Game, type State } from './rules';
 
 export type Verdict = { result: 'solved'; path: number[] } | { result: 'impossible' } | { result: 'unknown' };
 
-const key = (s: State) => s.inLot.map((x) => (x ? 1 : 0)).join('') + s.parked.map((p) => `${p.color}:${p.left}`).sort().join();
+const key = (s: State) => s.inLot.map((x) => (x ? 1 : 0)).join('') + s.parked.map((p) => `${p.color}:${p.left}${p.lifted ? '^' : ''}`).sort().join();
 
 /** Какая часть машины заполнится сразу, от 0 до 1 */
 export function fill(g: Game, s: State, v: number): number {

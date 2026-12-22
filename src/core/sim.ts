@@ -29,28 +29,48 @@ export class Sim {
   /** Следующий ряд на каждой дороге */
   next: number[];
   boarded: number;
+  /** Остановки, открытые бонусом */
+  extra: number;
   private lap: number;
 
-  constructor(readonly game: Game, state: State, readonly figure: Figure, private drive: (vehicle: number, stop: number) => number) {
+  constructor(public game: Game, state: State, readonly figure: Figure, private drive: (vehicle: number, stop: number) => number) {
     const { rows, capacity, roads } = game.level;
     this.lap = figure.length / FIGURE.speed;
-    this.next = Array.from({ length: roads }, (_, r) => state.entered + ((r - (state.entered % roads) + roads) % roads));
+    this.next = this.queue(state.entered, roads);
     this.boarded = boarded(state);
+    this.extra = state.extra;
     // На фигуре остаются последние из вошедших рядов каждого цвета
     const keep = state.onFigure.slice();
     const on: number[] = [];
     for (let i = state.entered - 1; i >= 0; i--) if (keep[rows[i]] > 0) { keep[rows[i]]--; on.push(i); }
     this.slots = Array.from({ length: capacity }, (_, i) => (i < on.length ? { row: on[i], color: rows[on[i]], since: -9 } : null));
-    this.buses = state.parked.map((p, stop) => ({
-      ...p, stop, sentAt: -9, arriveAt: -9, leaveAt: Infinity, lastBoard: -9, fullAt: Infinity,
+    const usual = state.parked.filter((p) => !p.lifted);
+    this.buses = state.parked.map((p) => ({
+      vehicle: p.vehicle, color: p.color, left: p.left, stop: p.lifted ? this.liftStop : this.place(usual.indexOf(p)), sentAt: -9, arriveAt: -9, leaveAt: Infinity, lastBoard: -9, fullAt: Infinity,
     }));
+  }
+
+  /** Порядок мест: обычные остановки, затем особое место чайки, затем добавленные бонусом */
+  get liftStop() { return this.game.level.stops; }
+  private place(i: number) { return i < this.game.level.stops ? i : i + 1; }
+
+  private queue(entered: number, roads: number) {
+    return Array.from({ length: roads }, (_, r) => entered + ((r - (entered % roads) + roads) % roads));
+  }
+
+  /** Очередь перестроилась, часть её рядов уже бежит к машинам. Годится, только когда живая толпа догнала правила. */
+  requeue(game: Game, state: State) {
+    this.game = game;
+    this.boarded = boarded(state);
+    this.next = this.queue(state.entered, game.level.roads);
   }
 
   position(slot: number, time = this.time) { return slot / this.slots.length + time / this.lap; }
 
+  isFree(stop: number) { return !this.buses.some((b) => b.stop === stop && this.clock < b.leaveAt + CLEAR_STOP); }
+
   freeStops(): number[] {
-    const busy = new Set(this.buses.filter((b) => this.clock < b.leaveAt + CLEAR_STOP).map((b) => b.stop));
-    return Array.from({ length: this.game.level.stops }, (_, i) => i).filter((i) => !busy.has(i));
+    return Array.from({ length: this.game.level.stops + this.extra }, (_, i) => this.place(i)).filter((i) => this.isFree(i));
   }
 
   send(vehicle: number, stop: number): Bus {

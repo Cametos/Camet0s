@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <title>Автобусы и человечки</title>
-<meta name="claude:search" content="Браузерная головоломка: машины выезжают с забитой стоянки по стрелкам, в том числе по диагонали, и забирают человечков своего цвета. Толпа рядами по четыре ходит по дороге в форме фигуры у автобусной остановки. Тридцать уровней, от короткого к большим, жизней нет. Жанр bus jam, parking jam, сортировка по цвету.">
+<meta name="claude:search" content="Браузерная головоломка: машины выезжают с забитой стоянки по стрелкам, в том числе по диагонали, и забирают человечков своего цвета. Толпа рядами по четыре ходит по дороге в форме фигуры у автобусной остановки. Тридцать уровней, от короткого к большим, жизней нет. Монеты, алмазы, магазин и пять бонусов: чайка, краска, подсказка, остановка и посадка по местам. Жанр bus jam, parking jam, сортировка по цвету.">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Автобусы">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800&display=swap">
 </head>
 <body>
@@ -12,22 +14,38 @@
 <canvas id="scene" aria-label="Игровое поле"></canvas>
 <div id="labels" aria-hidden="true"></div>
 <header>
-  <button id="open-levels" type="button"><b id="level-name"></b></button>
+  <button id="pause-open" type="button" aria-label="Пауза"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1.800" fill="currentColor"/><rect x="14" y="4" width="5" height="16" rx="1.800" fill="currentColor"/></svg></button>
+  <b id="level-name"></b>
   <div>
-    <button id="sound" type="button" aria-pressed="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500z" fill="currentColor"/><path class="wave" d="M15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/><path class="cross" d="M16 9.500l5 5M21 9.500l-5 5"/></svg></button>
     <button id="fast" type="button" aria-label="Скорость ×1, нажмите, чтобы сменить">×1</button>
-    <button id="restart" type="button">Заново</button>
+    <button id="wallet" type="button" aria-label="Магазин"><i data-icon="coin"></i><span data-coins></span><i data-icon="gem"></i><span data-gems></span></button>
   </div>
 </header>
 <output id="fps" hidden></output>
+<div id="finger" aria-hidden="true" hidden><svg viewBox="0 0 48 48" width="58" height="58"><path d="M17 5a4 4 0 0 1 8 0v15l10 2.500c4 1 6 3.500 5.500 7.500L39 39c-.6 4-3 7-7 7H22c-3 0-5-1-7-4L7 30c-2-3 1.500-6.500 5-4l5 4z" fill="#fff" stroke="#27304a" stroke-width="2.500" stroke-linejoin="round"/></svg></div>
 <div id="hint" role="status"></div>
 <div id="dead-end" role="status" hidden><p>Отсюда уже не выиграть</p><button type="button" data-back>Вернуть ход</button></div>
+<nav id="bonuses" aria-label="Бонусы"></nav>
 </main>
 
-<dialog id="won"><h2>Уровень пройден</h2><p id="won-text"></p><button id="next" type="button" class="main">Дальше</button><button type="button" data-restart>Сыграть ещё раз</button></dialog>
-<dialog id="stuck"><h2>Тупик</h2><p>Все остановки заняты, и никто не может сесть. Уровень точно проходится.</p><button type="button" class="main" data-back>Вернуться к удачному ходу</button><button type="button" data-restart>Начать заново</button></dialog>
-<dialog id="again"><h2>Начать заново?</h2><p>Все ходы на этом уровне пропадут.</p><button type="button" class="main" data-restart>Начать заново</button><button type="button" data-close>Играть дальше</button></dialog>
+<dialog id="hello"><h2>Как вас зовут?</h2><p>Под этим именем сохранятся уровни, монеты и бонусы.</p>
+<form id="hello-form"><input id="hello-name" type="text" maxlength="16" required autocomplete="nickname" placeholder="Имя" aria-label="Имя"><button class="main">Играть</button></form>
+<div id="hello-names"></div><button id="hello-close" type="button" data-close>Отмена</button></dialog>
+
+<dialog id="pause"><h2>Пауза</h2><p id="pause-who"></p>
+<button type="button" class="main" data-close>Продолжить</button>
+<button type="button" class="warm" id="restart">Начать заново</button>
+<div class="pair"><button type="button" id="open-levels">Уровни</button><button type="button" id="open-shop">Магазин</button></div>
+<div class="pair"><button type="button" id="open-gift">Подарок дня</button><button id="sound" type="button" aria-pressed="true"></button></div>
+<button type="button" class="quiet" id="open-hello">Сменить игрока</button></dialog>
+
+<dialog id="won"><div class="burst"><i data-icon="cup"></i></div><h2>Уровень пройден!</h2><p id="won-text"></p><div id="won-prize" class="prize"></div><button id="next" type="button" class="main">Дальше</button><button type="button" data-restart>Сыграть ещё раз</button></dialog>
+<dialog id="stuck"><h2>Тупик</h2><p>Все остановки заняты, и никто не может сесть. Вернуть ход можно бесплатно.</p><button type="button" class="main" data-back>Вернуться к удачному ходу</button><div id="rescue"></div><button type="button" data-restart>Начать заново</button></dialog>
+<dialog id="again"><h2>Начать заново?</h2><p>Ходы и бонусы, потраченные на этом уровне, пропадут.</p><button type="button" class="warm" data-restart>Начать заново</button><button type="button" data-close>Играть дальше</button></dialog>
 <dialog id="levels"><h2>Уровни</h2><div id="level-list"></div><label><input id="show-fps" type="checkbox"> Показывать кадры в секунду</label><p id="about"></p><p id="slow-device" hidden>Сейчас устройство само даёт игре только 30 кадров в секунду. Чаще всего так работает режим энергосбережения: выключите его и откройте уровень заново.</p><button type="button" class="main" data-close>Закрыть</button></dialog>
+<dialog id="shop"><h2>Магазин</h2><p class="money"><i data-icon="coin"></i><b data-coins></b><i data-icon="gem"></i><b data-gems></b></p><p id="shop-note" role="status"></p><div id="goods"></div><button type="button" class="main" data-close>Закрыть</button></dialog>
+<dialog id="gift"><h2>Подарок дня</h2><p id="gift-text"></p><div id="days"></div><button type="button" class="main" id="gift-take">Забрать</button></dialog>
+<dialog id="fresh"><h2 id="fresh-title"></h2><div id="fresh-list"></div><button type="button" class="main" data-close>Забрать</button></dialog>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

@@ -15,6 +15,7 @@ export interface Layout {
   center: Pt;
   /** Дороги, по которым приходит толпа: точки от фигуры наружу с шагом в один ряд */
   roads: Pose[][];
+  /** Обычные остановки, затем место чайки слева и дополнительная остановка справа */
   stops: Pt[];
   outZ: number;
   laneZ: number;
@@ -53,7 +54,7 @@ export function layoutOf(level: Level): Layout {
     figure, center,
     field: { x: 0, z: 12.55, w: 13.3, h: 25.3 },
     roads: figure.entries.map((e) => entryRoad(figurePoint(figure, center, e), center)),
-    stops: Array.from({ length: level.stops }, (_, i) => ({ x: center.x + (i - (level.stops - 1) / 2) * 2.1, y: STOP_Z })),
+    stops: [...Array.from({ length: level.stops }, (_, i) => i), -1, level.stops].map((i) => ({ x: center.x + (i - (level.stops - 1) / 2) * 1.9, y: STOP_Z })),
     outZ: OUT_Z, laneZ: LANE_Z,
     lot: { ...lot, scale, ring: Math.min(RING, reach * scale + 0.55) },
   };

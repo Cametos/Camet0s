@@ -1,10 +1,12 @@
 import './style.css';
 import * as THREE from 'three';
 import data from './levels.json';
-import { createGame, send, start } from './core/rules';
+import { apply, BONUSES, harmless, pulled, replay, type BonusId, type Step } from './core/bonus';
 import { solve } from './core/solver';
 import type { Level } from './core/types';
+import { buy, dayOf, GEM_COINS, giftReady, GIFTS, KIT_GEMS, newPlayer, open, Players, PRICE, takeGift, UNLOCK, win, type Player, type Prize } from './player';
 import { Board } from './view/board';
+import { BONUS_TEXT, icon, type IconName } from './view/icons';
 import { COLORS, darkText } from './view/models';
 import { Pace } from './view/pace';
 import { Sound } from './view/sound';
@@ -15,14 +17,14 @@ const levels = data as unknown as Level[];
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const all = (selector: string) => document.querySelectorAll<HTMLElement>(selector);
 
-// Сохранение: уровни длинные, поэтому запоминаются и сделанные ходы. Без хранилища игра работает так же.
-const KEY = 'bus-game-3';
-const saved: { level: number; done: number[]; taps: number[]; sound: boolean } = { level: 1, done: [], taps: [], sound: true };
-try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* хранилище недоступно */ }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* хранилище недоступно */ } };
+const storage = (() => { try { return localStorage; } catch { return null; } })();
+const players = new Players(storage);
+/** До знакомства играть нельзя, поэтому после первого окна игрок есть всегда */
+let player: Player = players.current!;
+const save = () => players.save();
 
 /** Видна в меню уровней: по ней понятно, не открыта ли старая копия */
-const VERSION = 10;
+const VERSION = 11;
 
 const canvas = $<HTMLCanvasElement>('scene');
 // На телефонах аппаратное сглаживание почти бесплатно. Встроенной графике компьютера оно стоит
@@ -40,7 +42,7 @@ const sun = new THREE.DirectionalLight('#fff4dd', 1.7);
 sun.position.set(-9, 26, -6);
 scene.add(sun);
 let board: Board;
-const sound = new Sound(saved.sound);
+const sound = new Sound(players.sound);
 let shown = false, solverTimer = 0, speed = 1, boost = 1;
 /** Обычный шаг людей: столько раз быстрее, чем в расчётах правил */
 const WALK = 2;
@@ -49,20 +51,20 @@ const FINALE = 4;
 
 /** Приближение: зум и сдвиг в долях от полного вида */
 const view = { zoom: 1, x: 0, y: 0 };
-const BAR = 58;
+const BAR = 62, BONUS_BAR = 86;
 /** Размер игрового поля на странице: на компьютере это вертикальная колонка 9:16 */
 const box = { w: 1, h: 1 };
 
 function frameField() {
   const { field: f } = board.layout, w = box.w = canvas.clientWidth, h = box.h = canvas.clientHeight;
   renderer.setSize(w, h, false);
-  const unit = Math.min(w / f.w, (h - BAR) / (f.h * COS + 0.7)) * view.zoom;
+  const unit = Math.min(w / f.w, (h - BAR - BONUS_BAR) / (f.h * COS + 0.7)) * view.zoom;
   const halfW = w / 2 / unit, halfH = h / 2 / unit;
   // Сдвиг ограничен, чтобы поле не терялось
-  const mx = Math.max(0, f.w / 2 - halfW), my = Math.max(0, (f.h * COS) / 2 + BAR / unit - halfH);
+  const mx = Math.max(0, f.w / 2 - halfW), my = Math.max(0, (f.h * COS + (BAR + BONUS_BAR) / unit) / 2 - halfH);
   view.x = Math.min(mx, Math.max(-mx, view.x));
   view.y = Math.min(my, Math.max(-my, view.y));
-  const lift = BAR / 2 / unit;
+  const lift = (BAR - BONUS_BAR) / 2 / unit;
   Object.assign(camera, { left: view.x - halfW, right: view.x + halfW, top: view.y + halfH + lift, bottom: view.y - halfH + lift });
   camera.position.set(f.x, 60 * COS, f.z + 60 * SIN);
   camera.lookAt(f.x, 0, f.z);
@@ -73,7 +75,7 @@ function frameField() {
 
 const pace = new Pace(renderer, PHONE ? 1 : 1.3, () => { if (board) frameField(); });
 
-function openLevel(id: number, taps: number[] = []) {
+function openLevel(id: number, taps: Step[] = []) {
   if (board) {
     if (board.level.id !== id) view.zoom = 1;
     scene.remove(board.scene);
@@ -84,25 +86,28 @@ function openLevel(id: number, taps: number[] = []) {
   board.onSound = (name, value) => sound.play(name, value);
   pace.restart();
   sky.set(themeOf(board.level).grass);
-  Object.assign(saved, { level: id, taps: board.taps });
+  Object.assign(player, { level: id, taps: board.taps });
   save();
   shown = false;
   boost = 1;
+  picking = sorting = false;
+  $('hint').classList.remove('on');
   clearTimeout(solverTimer);
   $('dead-end').hidden = true;
   document.querySelectorAll('dialog').forEach((d) => d.close());
   frameField();
-  if (id === 1 && !board.taps.length) hint('Нажмите на машину, перед которой свободно');
+  drawBonuses();
+  if (id === 1 && !board.taps.length) { board.hint(board.level.solution[0]); hint('Нажмите на машину, перед которой свободно'); }
 }
 
-/** Вернуться к последней позиции, из которой точно можно выиграть */
+/** Вернуться к последней позиции, из которой точно можно выиграть. Бонусы из отменённых ходов возвращаются. */
 function goBack() {
-  const { level, taps } = board, game = createGame(level);
-  const states = [start(game)];
-  for (const v of taps) states.push(send(game, states[states.length - 1], v));
+  const { origin, taps } = board, line = replay(origin, taps);
   let k = taps.length - 1;
-  while (k > 0 && solve(game, states[k], 600).result !== 'solved') k--;
-  openLevel(level.id, taps.slice(0, Math.max(0, k)));
+  while (k > 0 && solve(line[k].game, line[k].state, 600).result !== 'solved') k--;
+  k = Math.max(0, k);
+  for (const step of taps.slice(k)) if (typeof step !== 'number') player.bag[step.bonus]++;
+  openLevel(origin.id, taps.slice(0, k));
   hint('Ход возвращён');
 }
 
@@ -117,17 +122,85 @@ function hint(text: string, time = 2200) {
 
 function act(x: number, y: number) {
   const p = toFloor(x, y);
-  const result = p && board.tap(p.x, p.z);
+  if (!p) return;
+  if (picking) { liftCar(board.carAt(p.x, p.z)); return; }
+  const spot = board.spotAt(p.x, p.z);
+  if (spot) { useBonus(spot); return; }
+  const result = board.tap(p.x, p.z);
   if (result === 'full') hint('Все остановки заняты');
   if (result !== 'sent') return;
-  save();
   $('hint').classList.remove('on');
+  afterMove();
+}
+
+function afterMove() {
+  save();
   clearTimeout(solverTimer);
   // Честно предупреждаем, если выиграть уже нельзя, даже когда ходы ещё есть
   const { game, state } = board;
   solverTimer = window.setTimeout(() => {
     $('dead-end').hidden = board.status !== 'play' || solve(game, state, 150).result !== 'impossible';
   }, 80);
+}
+
+/** Бонус «Чайка»: игрок выбирает машину */
+let picking = false;
+/** Бонус «По местам» ждёт, пока сядут те, кто уже идёт */
+let sorting = false;
+const HARMFUL = 'Сейчас это запрёт уровень. Бонус остался у вас';
+
+function spend(id: BonusId) {
+  player.bag[id]--;
+  drawBonuses();
+  afterMove();
+}
+
+function useBonus(id: BonusId) {
+  sound.unlock();
+  if (picking) { picking = false; drawBonuses(); $('hint').classList.remove('on'); if (id === 'gull') return; }
+  if (!player.opened.includes(id)) { hint(`«${BONUS_TEXT[id].name}» откроется на уровне ${UNLOCK[id]}`); return; }
+  if (!player.bag[id]) { openShop(id); return; }
+  if (board.busy || sorting) return;
+  if (board.status === 'won' || (board.finale && id !== 'sort')) { hint('Все машины уже отправлены'); return; }
+  const { at } = board;
+  if (id === 'hint') {
+    if (board.hintedCar >= 0) { hint('Нажмите на машину, которая мигает'); return; }
+    const v = solve(at.game, at.state, 4000);
+    if (v.result !== 'solved') { hint(v.result === 'impossible' ? 'Отсюда уже не выиграть, верните ход' : 'Верный ход не нашёлся, бонус остался у вас'); return; }
+    board.hint(v.path[0]);
+    sound.play('magic');
+    spend(id);
+  } else if (id === 'stop') {
+    if (at.state.extra) hint('Дополнительная остановка уже открыта');
+    else if (!harmless(apply(at, { bonus: 'stop' }))) hint('Остановка здесь не поможет, верните ход');
+    else if (board.useStop()) spend(id);
+  } else if (id === 'gull') {
+    if (!board.sim.isFree(board.sim.liftStop) || at.state.parked.some((p) => p.lifted)) { hint('Место чайки занято, подождите'); return; }
+    picking = true;
+    drawBonuses();
+    hint('Выберите любую машину, чайка её заберёт', 60000);
+  } else if (id === 'sort') {
+    if (!pulled(at).length) hint('Ни одна машина сейчас не ждёт людей');
+    else { sorting = true; if (!board.calm) hint('Сейчас, люди дорассаживаются', 8000); }
+  } else if (board.usePaint() === 'ok') spend(id);
+  else hint('Лучше раскрасить не получится, бонус остался у вас');
+}
+
+function liftCar(car: number) {
+  if (car < 0) { hint('Выберите машину на парковке', 60000); return; }
+  const result = board.useGull(car);
+  if (result === 'harmful') { hint('С этой машиной уровень не пройти, выберите другую', 60000); return; }
+  picking = false;
+  $('hint').classList.remove('on');
+  if (result === 'ok') spend('gull'); else drawBonuses();
+}
+
+function sortNow() {
+  sorting = false;
+  $('hint').classList.remove('on');
+  const result = board.useSort();
+  if (result === 'ok') spend('sort');
+  else hint(result === 'harmful' ? HARMFUL : 'Ни одна машина сейчас не ждёт людей');
 }
 
 const ray = new THREE.Raycaster(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.3);
@@ -140,7 +213,7 @@ function zoomAt(x: number, y: number, factor: number) {
   const zoom = Math.min(4, Math.max(1, view.zoom * factor));
   const before = (camera.right - camera.left) / box.w, after = (before * view.zoom) / zoom;
   view.x += (x - box.w / 2) * (before - after);
-  view.y -= (y - (box.h + BAR) / 2) * (before - after);
+  view.y -= (y - (box.h + BAR - BONUS_BAR) / 2) * (before - after);
   view.zoom = zoom;
   frameField();
 }
@@ -178,33 +251,206 @@ canvas.addEventListener('pointerup', (e) => {
 canvas.addEventListener('pointercancel', (e) => fingers.delete(e.pointerId));
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 
-$('open-levels').addEventListener('click', () => {
+const dialog = (id: string) => $<HTMLDialogElement>(id);
+const show = (id: string) => { if (!dialog(id).open) dialog(id).showModal(); };
+/** Окна, из которых нельзя выйти клавишей Esc: в них нужно выбрать */
+for (const id of ['won', 'stuck', 'hello']) dialog(id).addEventListener('cancel', (e) => { if (id !== 'hello' || !player) e.preventDefault(); });
+all('[data-icon]').forEach((el) => { el.innerHTML = icon(el.dataset.icon as IconName); });
+document.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('button')) sound.play('tap'); });
+
+function el(tag: string, className = '', text = '') {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+function drawMoney() {
+  for (const [key, value] of [['coins', player.coins], ['gems', player.gems]] as const) all(`[data-${key}]`).forEach((n) => setText(n, String(value)));
+  $('wallet').ariaLabel = `Монеты: ${player.coins}, алмазы: ${player.gems}. Открыть магазин`;
+}
+function bumpMoney() {
+  drawMoney();
+  $('wallet').classList.remove('bump');
+  void $('wallet').offsetWidth;
+  $('wallet').classList.add('bump');
+}
+
+const bonusButtons = new Map(BONUSES.map((id) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.dataset.bonus = id;
+  b.innerHTML = `${icon(id)}<span></span><b class="count"></b>`;
+  b.addEventListener('click', () => useBonus(id));
+  $('bonuses').append(b);
+  return [id, b];
+}));
+function drawBonuses() {
+  drawMoney();
+  for (const [id, b] of bonusButtons) {
+    const has = player.opened.includes(id), n = player.bag[id], [text, count] = b.querySelectorAll<HTMLElement>('span, .count');
+    b.className = !has ? 'locked' : id === 'gull' && picking ? 'picking' : n ? '' : 'empty';
+    setText(text, has ? BONUS_TEXT[id].name : `Уровень ${UNLOCK[id]}`);
+    count.hidden = !has;
+    count.classList.toggle('more', !n);
+    setText(count, n ? String(n) : '+');
+    b.ariaLabel = `${BONUS_TEXT[id].name}. ${BONUS_TEXT[id].about}. ${has ? `Есть: ${n}` : `Откроется на уровне ${UNLOCK[id]}`}`;
+  }
+}
+
+function prizeChips(prize: Prize) {
+  const list: [IconName, number][] = [['coin', prize.coins ?? 0], ['gem', prize.gems ?? 0], ...BONUSES.map((id): [IconName, number] => [id, prize.bag?.[id] ?? 0])];
+  return list.filter(([, n]) => n).map(([name, n]) => {
+    const chip = el('span', 'chip');
+    chip.innerHTML = icon(name);
+    chip.append(`+${n}`);
+    return chip;
+  });
+}
+
+// Магазин
+function good(name: IconName, title: string, about: string, price: number, coin: 'coin' | 'gem', item: Parameters<typeof buy>[1]) {
+  const row = el('div', 'good'), art = el('i'), text = el('div'), b = document.createElement('button');
+  art.innerHTML = icon(name);
+  text.append(el('b', '', title), el('small', '', about));
+  b.type = 'button';
+  b.innerHTML = icon(coin);
+  b.append(String(price));
+  b.ariaLabel = `Купить: ${title}, цена ${price} ${coin === 'coin' ? 'монет' : 'алмазов'}`;
+  b.classList.toggle('poor', (coin === 'coin' ? player.coins : player.gems) < price);
+  b.addEventListener('click', () => {
+    const lack = price - (coin === 'coin' ? player.coins : player.gems);
+    if (buy(player, item)) { sound.play('coin'); save(); drawBonuses(); drawGoods(); bumpMoney(); } else setText($('shop-note'), `Не хватает: ${lack} ${coin === 'coin' ? 'монет' : 'алм.'}`);
+  });
+  row.append(art, text, b);
+  return row;
+}
+function drawGoods(wanted?: BonusId) {
+  setText($('shop-note'), '');
+  $('goods').replaceChildren(
+    ...BONUSES.filter((id) => player.opened.includes(id)).map((id) => {
+      const row = good(id, `${BONUS_TEXT[id].name} · ${player.bag[id]}`, BONUS_TEXT[id].about, PRICE[id], 'coin', id);
+      row.classList.toggle('wanted', id === wanted);
+      return row;
+    }),
+    good('coin', `${GEM_COINS} монет`, 'Обменять алмаз на монеты', 1, 'gem', 'coins'),
+    ...(player.opened.length === BONUSES.length ? [good('gift', 'Большой набор', 'По одному бонусу каждого вида', KIT_GEMS, 'gem', 'kit')] : []),
+  );
+}
+function openShop(wanted?: BonusId) {
+  drawMoney();
+  drawGoods(wanted);
+  show('shop');
+  if (!wanted) dialog('shop').scrollTop = 0;
+}
+
+// Подарок дня
+function openGift() {
+  const ready = giftReady(player, dayOf(new Date())), today = player.gifts % GIFTS.length, past = ready ? today : today || GIFTS.length;
+  setText($('gift-text'), ready ? 'Заходите каждый день. Если пропустите, счёт не сбросится.' : 'Сегодняшний подарок уже у вас. Следующий будет завтра.');
+  $('days').replaceChildren(...GIFTS.map((prize, i) => {
+    const day = el('div', `day${i < past ? ' past' : ready && i === today ? ' today' : ''}`), row = el('div');
+    day.append(el('span', '', i < past ? 'Получен' : `День ${i + 1}`), row);
+    for (const name of [...(prize.coins ? ['coin'] : []), ...(prize.gems ? ['gem'] : []), ...Object.keys(prize.bag ?? {})] as IconName[]) row.insertAdjacentHTML('beforeend', icon(name));
+    day.append(el('span', '', [prize.coins, prize.gems && `${prize.gems} алм.`, ...Object.keys(prize.bag ?? {}).map((id) => (prize.gems ? '' : BONUS_TEXT[id as BonusId].name))].filter(Boolean).join(' + ')));
+    return day;
+  }));
+  setText($('gift-take'), ready ? 'Забрать' : 'Закрыть');
+  show('gift');
+}
+$('gift-take').addEventListener('click', () => {
+  const prize = takeGift(player, dayOf(new Date()));
+  dialog('gift').close();
+  if (!prize) return;
+  sound.play('coin');
+  save();
+  drawBonuses();
+  bumpMoney();
+});
+
+/** Новые бонусы и подарок дня: показываются между уровнями */
+function greet() {
+  const fresh = open(player);
+  save();
+  drawBonuses();
+  const gift = () => { if (player.done.length && giftReady(player, dayOf(new Date()))) openGift(); };
+  if (!fresh.length) { gift(); return; }
+  setText($('fresh-title'), fresh.length > 1 ? 'Новые бонусы!' : 'Новый бонус!');
+  $('fresh-list').replaceChildren(...fresh.map((id) => {
+    const row = el('div', 'good'), art = el('i'), text = el('div');
+    art.innerHTML = icon(id);
+    text.append(el('b', '', BONUS_TEXT[id].name), el('small', '', BONUS_TEXT[id].about));
+    row.append(art, text);
+    return row;
+  }));
+  dialog('fresh').addEventListener('close', gift, { once: true });
+  sound.play('magic');
+  show('fresh');
+}
+
+// Имя игрока
+function openHello() {
+  $<HTMLInputElement>('hello-name').value = '';
+  $('hello-names').replaceChildren(...players.names.filter((n) => n !== player?.name).map((name) => {
+    const b = el('button', '', name) as HTMLButtonElement;
+    b.type = 'button';
+    b.addEventListener('click', () => enter(name));
+    return b;
+  }));
+  $('hello-close').hidden = !player;
+  show('hello');
+}
+function enter(name: string) {
+  player = players.enter(name);
+  openLevel(Math.min(Math.max(1, player.level), levels.length), player.taps);
+  greet();
+}
+$('hello-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $<HTMLInputElement>('hello-name').value.trim();
+  if (name) enter(name);
+});
+
+// Пауза
+$('pause-open').addEventListener('click', () => {
+  setText($('pause-who'), `${player.name}, уровень ${board.level.id}`);
+  $('open-gift').classList.toggle('warm', giftReady(player, dayOf(new Date())));
+  show('pause');
+});
+const fromPause = (id: string, action: () => void) => $(id).addEventListener('click', () => { dialog('pause').close(); action(); });
+fromPause('restart', () => (board.taps.length > 5 ? show('again') : openLevel(board.level.id)));
+fromPause('open-shop', openShop.bind(null, undefined));
+fromPause('open-gift', openGift);
+fromPause('open-hello', openHello);
+$('wallet').addEventListener('click', () => openShop());
+fromPause('open-levels', () => {
   $('level-list').replaceChildren(...levels.map((l) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = String(l.id);
-    b.className = saved.done.includes(l.id) ? 'done' : '';
+    b.className = player.done.includes(l.id) ? 'done' : '';
     b.ariaLabel = `Уровень ${l.id}${b.className ? ', пройден' : ''}`;
     if (l.id === board.level.id) b.setAttribute('aria-current', 'true');
-    b.addEventListener('click', () => (l.id === board.level.id ? $<HTMLDialogElement>('levels').close() : openLevel(l.id)));
+    b.addEventListener('click', () => {
+      if (l.id === board.level.id) dialog('levels').close();
+      else { openLevel(l.id); greet(); }
+    });
     return b;
   }));
   setText($('about'), `Версия ${VERSION}. Звук: ${sound.state}.`);
-  $<HTMLDialogElement>('levels').showModal();
+  show('levels');
 });
-$('restart').addEventListener('click', () => (board.taps.length > 5 ? $<HTMLDialogElement>('again').showModal() : openLevel(board.level.id)));
 all('[data-restart]').forEach((b) => b.addEventListener('click', () => openLevel(board.level.id)));
 all('[data-back]').forEach((b) => b.addEventListener('click', goBack));
 all('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog')!.close()));
-$('next').addEventListener('click', () => openLevel((board.level.id % levels.length) + 1));
+$('next').addEventListener('click', () => { openLevel((board.level.id % levels.length) + 1); greet(); });
 function showSound() {
   $('sound').setAttribute('aria-pressed', String(sound.on));
-  $('sound').ariaLabel = sound.on ? 'Выключить звук' : 'Включить звук';
+  setText($('sound'), sound.on ? 'Звук включён' : 'Звук выключен');
 }
 showSound();
 $('sound').addEventListener('click', () => {
-  sound.on = saved.sound = !sound.on;
-  save();
+  sound.on = players.sound = !sound.on;
   sound.unlock();
   sound.play('full');
   showSound();
@@ -223,14 +469,42 @@ function showEnd() {
   const won = board.status === 'won', { id } = board.level;
   if (won) {
     sound.play('win');
-    if (!saved.done.includes(id)) saved.done.push(id);
-    saved.taps = [];
+    const prize = win(player, id), last = id === levels.length;
     save();
-    const last = id === levels.length;
+    bumpMoney();
     $('won-text').textContent = last ? 'Это был последний уровень. Можно пройти всё ещё раз.' : 'Все уехали, парковка пуста.';
     $('next').textContent = last ? 'К первому уровню' : 'Дальше';
+    $('won-prize').replaceChildren(...prizeChips(prize));
+    burst(document.querySelector<HTMLElement>('#won .burst')!);
+    window.setTimeout(() => sound.play('coin'), 750);
+  } else {
+    // Предлагаем только то, что действительно выручит
+    const { at } = board, help: BonusId[] = [];
+    if (!at.state.extra && harmless(apply(at, { bonus: 'stop' }))) help.push('stop');
+    if (pulled(at).length && harmless(apply(at, { bonus: 'sort' }))) help.push('sort');
+    $('rescue').replaceChildren(...help.filter((h) => player.opened.includes(h)).map((h) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.innerHTML = icon(h);
+      b.append(h === 'stop' ? 'Открыть остановку' : 'Рассадить по местам');
+      b.addEventListener('click', () => {
+        if (player.bag[h]) { dialog('stuck').close(); shown = false; }
+        useBonus(h);
+      });
+      return b;
+    }));
   }
-  $<HTMLDialogElement>(won ? 'won' : 'stuck').showModal();
+  show(won ? 'won' : 'stuck');
+}
+
+/** Разлёт цветных кусочков вокруг кубка */
+function burst(at: HTMLElement) {
+  at.querySelectorAll('b').forEach((b) => b.remove());
+  for (let i = 0; i < 22; i++) {
+    const b = el('b'), a = (i / 22) * Math.PI * 2, d = 70 + Math.random() * 70;
+    b.style.cssText = `background:${COLORS[i % COLORS.length]};--x:${Math.cos(a) * d}px;--y:${Math.sin(a) * d * 0.8}px`;
+    at.append(b);
+  }
 }
 
 const tags = new Map<string, HTMLDivElement>(), spot = new THREE.Vector3();
@@ -253,6 +527,12 @@ function drawLabels() {
     el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
   }
   for (const [k, el] of tags) if (!live.has(k)) el.hidden = true;
+  const target = board.hintedCar;
+  $('finger').hidden = target < 0;
+  if (target >= 0) {
+    const at = board.position(target), p = toScreen(at.x, 0.8, at.y);
+    $('finger').style.transform = `translate(${p.x - 24}px, ${p.y}px)`;
+  }
   setText($('level-name'), `Уровень ${board.level.id}`);
 }
 
@@ -265,11 +545,15 @@ function frame(time: number) {
     const step = pace.smooth(dt);
     boost += ((board.finale ? FINALE : 1) - boost) * Math.min(1, step * 2.5);
     const rate = Math.max(speed, boost);
-    board.update(step, rate * WALK);
+    // Пока открыто окно, игра стоит
+    if (!document.querySelector('dialog[open]')) {
+      board.update(step, rate * WALK);
+      if (sorting && (board.calm || !pulled(board.at).length)) sortNow();
+    }
     renderer.render(scene, camera);
     drawLabels();
   }
-  if (!shown && board.status !== 'play' && board.settled) showEnd();
+  if (!shown && !sorting && board.status !== 'play' && board.settled) showEnd();
   // Телефон отдаёт 30: пробуем второй источник кадров и меряем предел заново
   if (PHONE && pace.measured && pace.limit <= 40 && ticker.boost()) pace.restart();
   if (pace.fps) {
@@ -286,14 +570,22 @@ function frame(time: number) {
 addEventListener('resize', () => {
   pace.apply();
 });
-openLevel(Math.min(Math.max(1, saved.level), levels.length), saved.taps);
+if (player) enter(player.name);
+else {
+  // Уровень виден за окном знакомства, но игрок ещё временный
+  player = newPlayer('');
+  openLevel(1);
+  player = players.current!;
+  openHello();
+}
 const ticker = new Ticker(frame);
 
 // Для автотестов: состояние партии и место машины на экране
 Object.assign(window, {
   busGame: {
     get board() { return board; },
-    open: openLevel,
+    open: openLevel, use: useBonus,
+    get player() { return player; },
     pace, sound,
     stats: () => ({ ...renderer.info.render }),
     screenOf(i: number) { const p = board.position(i); const at = toScreen(p.x, 0.3, p.y), page = canvas.getBoundingClientRect(); return { x: at.x + page.left, y: at.y + page.top }; },
