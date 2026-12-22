@@ -1,7 +1,7 @@
 import type { WebGLRenderer } from 'three';
 
 /** От чёткой картинки к лёгкой */
-const TIERS = [1, 0.8, 0.65];
+const TIERS = [1, 0.8, 0.62];
 const PROBE = 14;
 
 /**
@@ -23,7 +23,7 @@ export class Pace {
   private shown = 0;
   private step = 1 / 60;
 
-  constructor(private renderer: WebGLRenderer, private resized: () => void) { this.apply(); }
+  constructor(private renderer: WebGLRenderer, private detail: number, private resized: () => void) { this.apply(); }
 
   /** Вызывается при открытии уровня: короткая пауза в рисовании там не видна */
   restart() { this.probe = []; this.frames = 0; this.slow = 0; this.wait = 2; }
@@ -66,8 +66,10 @@ export class Pace {
     this.apply();
   }
 
-  private apply() {
-    this.renderer.setPixelRatio(Math.max(0.8, Math.min(devicePixelRatio, 2) * TIERS[this.tier]));
+  /** Чёткость под размер окна: не больше двух миллионов точек на компьютере */
+  apply() {
+    const cap = this.detail > 1 ? Math.sqrt(2e6 / (innerWidth * innerHeight)) : 2;
+    this.renderer.setPixelRatio(Math.max(0.8, Math.min(devicePixelRatio * this.detail, 2, cap) * TIERS[this.tier]));
     this.resized();
   }
 

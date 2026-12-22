@@ -21,10 +21,13 @@ try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } cat
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* хранилище недоступно */ } };
 
 /** Видна в меню уровней: по ней понятно, не открыта ли старая копия */
-const VERSION = 5;
+const VERSION = 6;
 
 const canvas = $<HTMLCanvasElement>('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' });
+// На телефонах аппаратное сглаживание почти бесплатно. Встроенной графике компьютера оно стоит
+// втрое больше самой сцены, поэтому там картинка рисуется чуть крупнее и сжимается.
+const PHONE = matchMedia('(pointer: coarse)').matches;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: PHONE, stencil: true, powerPreference: 'high-performance' });
 const scene = new THREE.Scene();
 const sky = new THREE.Color();
 scene.background = sky;
@@ -63,7 +66,7 @@ function frameField() {
   board.horizon = f.z - camera.top / COS - 0.5;
 }
 
-const pace = new Pace(renderer, () => { if (board) frameField(); });
+const pace = new Pace(renderer, PHONE ? 1 : 1.3, () => { if (board) frameField(); });
 
 const isWide = () => innerWidth / Math.max(1, innerHeight - BAR) > 1.15;
 
@@ -270,7 +273,7 @@ function frame(time: number) {
 
 addEventListener('resize', () => {
   if (isWide() !== board.layout.wide) { view.zoom = 1; if (!shown) openLevel(board.level.id, board.taps); }
-  frameField();
+  pace.apply();
 });
 openLevel(Math.min(Math.max(1, saved.level), levels.length), saved.taps);
 requestAnimationFrame(frame);
