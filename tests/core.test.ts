@@ -99,6 +99,23 @@ describe('вход на фигуру', () => {
   });
 });
 
+it('ускорение людей не меняет скорость машин', () => {
+  const level = levels[7], g = createGame(level);
+  const times = [1, 4].map((speed) => {
+    const sim = new Sim(g, start(g), figureOf(level.figure, level.roads), () => 0.6), bus = sim.send(level.solution[0], 0);
+    let real = 0, arrived = 0, full = 0;
+    while (bus.leaveAt === Infinity && real < 300) {
+      sim.step(speed / 120, 1 / 120);
+      real += 1 / 120;
+      if (!arrived && sim.clock >= bus.arriveAt) arrived = real;
+      full = real;
+    }
+    return { arrived, full };
+  });
+  expect(times[1].arrived).toBeCloseTo(times[0].arrived, 3);
+  expect(times[1].full).toBeLessThan(times[0].full / 2);
+});
+
 describe('правила', () => {
   it('машину запирает та, что стоит впереди по диагонали; она доезжает до неё и упирается', () => {
     const g = createGame(tiny([car(-2, -2, 1, 0), car(1, 1, 0, 1)], [], 4));

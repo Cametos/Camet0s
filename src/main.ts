@@ -21,7 +21,7 @@ try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } cat
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* хранилище недоступно */ } };
 
 /** Видна в меню уровней: по ней понятно, не открыта ли старая копия */
-const VERSION = 6;
+const VERSION = 7;
 
 const canvas = $<HTMLCanvasElement>('scene');
 // На телефонах аппаратное сглаживание почти бесплатно. Встроенной графике компьютера оно стоит
@@ -260,7 +260,7 @@ function frame(time: number) {
     const step = pace.smooth(dt);
     boost += ((board.finale ? FINALE : 1) - boost) * Math.min(1, step * 2.5);
     const rate = Math.max(speed, boost);
-    board.update(step * rate, rate);
+    board.update(step, rate);
     renderer.render(scene, camera);
     drawLabels();
   }

@@ -4,12 +4,15 @@ import { ROWS } from './types';
 
 /** Сколько ряд бежит от выхода с фигуры до машины, секунд */
 export const RUN = 0.75;
-const LEAVE_PAUSE = 0.32, CLEAR_STOP = 0.4;
+const LEAVE_PAUSE = 0.32, CLEAR_STOP = 0.25;
 
 export interface Slot { row: number; color: number; since: number }
 export interface Bus {
   vehicle: number; color: number; stop: number; left: number;
-  sentAt: number; arriveAt: number; leaveAt: number; lastBoard: number;
+  /** По часам машин */
+  sentAt: number; arriveAt: number; leaveAt: number;
+  /** По часам людей: когда сел последний ряд и когда все уже внутри */
+  lastBoard: number; fullAt: number;
 }
 export type SimEvent =
   | { type: 'join'; row: number; slot: number; road: number }
@@ -17,7 +20,10 @@ export type SimEvent =
 
 /** Живая партия: толпа идёт по фигуре, ряды садятся, проходя мимо выхода. Не зависит от графики. */
 export class Sim {
+  /** Часы людей. Их ускоряет переключатель скорости. */
   time = 0;
+  /** Часы машин: всегда идут в обычном темпе */
+  clock = 0;
   slots: (Slot | null)[];
   buses: Bus[] = [];
   /** Следующий ряд на каждой дороге */
@@ -36,44 +42,47 @@ export class Sim {
     for (let i = state.entered - 1; i >= 0; i--) if (keep[rows[i]] > 0) { keep[rows[i]]--; on.push(i); }
     this.slots = Array.from({ length: capacity }, (_, i) => (i < on.length ? { row: on[i], color: rows[on[i]], since: -9 } : null));
     this.buses = state.parked.map((p, stop) => ({
-      ...p, stop, sentAt: -9, arriveAt: -9, leaveAt: Infinity, lastBoard: -9,
+      ...p, stop, sentAt: -9, arriveAt: -9, leaveAt: Infinity, lastBoard: -9, fullAt: Infinity,
     }));
   }
 
   position(slot: number, time = this.time) { return slot / this.slots.length + time / this.lap; }
 
   freeStops(): number[] {
-    const busy = new Set(this.buses.filter((b) => this.time < b.leaveAt + CLEAR_STOP).map((b) => b.stop));
+    const busy = new Set(this.buses.filter((b) => this.clock < b.leaveAt + CLEAR_STOP).map((b) => b.stop));
     return Array.from({ length: this.game.level.stops }, (_, i) => i).filter((i) => !busy.has(i));
   }
 
   send(vehicle: number, stop: number): Bus {
     const { kind, color } = this.game.level.vehicles[vehicle];
     const bus: Bus = {
-      vehicle, color, stop, left: ROWS[kind], sentAt: this.time,
-      arriveAt: this.time + this.drive(vehicle, stop), leaveAt: Infinity, lastBoard: -9,
+      vehicle, color, stop, left: ROWS[kind], sentAt: this.clock,
+      arriveAt: this.clock + this.drive(vehicle, stop), leaveAt: Infinity, lastBoard: -9, fullAt: Infinity,
     };
     this.buses.push(bus);
     return bus;
   }
 
   /** Все уехали */
-  get empty() { return this.buses.every((b) => this.time > b.leaveAt + CLEAR_STOP); }
+  get empty() { return this.buses.every((b) => this.clock > b.leaveAt + CLEAR_STOP); }
 
-  step(dt: number): SimEvent[] {
+  /** `dt` проходит у людей, `carDt` у машин */
+  step(dt: number, carDt = dt): SimEvent[] {
     const events: SimEvent[] = [], { rows, capacity } = this.game.level, { gate, entries } = this.figure;
     const before = this.time;
     this.time += dt;
+    this.clock += carDt;
+    for (const b of this.buses) if (b.leaveAt === Infinity && this.time >= b.fullAt) b.leaveAt = this.clock;
     const passes = (slot: number, at: number) => Math.floor(this.position(slot, before) - at) !== Math.floor(this.position(slot) - at);
     for (let i = 0; i < this.slots.length; i++) {
       const slot = this.slots[i];
       if (slot && passes(i, gate)) {
         // Только машина, отправленная раньше других того же цвета, даже если она ещё едет
         const bus = this.buses.find((b) => b.color === slot.color && b.left > 0);
-        if (bus && bus.arriveAt <= this.time) {
+        if (bus && bus.arriveAt <= this.clock) {
           bus.left--;
           bus.lastBoard = this.time;
-          if (!bus.left) bus.leaveAt = this.time + RUN + LEAVE_PAUSE;
+          if (!bus.left) bus.fullAt = this.time + RUN + LEAVE_PAUSE;
           this.slots[i] = null;
           this.boarded++;
           events.push({ type: 'board', row: slot.row, slot: i, bus, color: slot.color });
