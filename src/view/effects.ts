@@ -19,18 +19,18 @@ export class Effects {
   }
   private add(p: Omit<Particle, 'age'>) { if (this.live.length < MAX) this.live.push({ ...p, age: 0 }); }
 
-  puff(x: number, z: number, size = 0.13) {
-    this.add({ x: x + (Math.random() - 0.5) * 0.15, y: 0.12, z: z + (Math.random() - 0.5) * 0.15, vx: 0, vy: 0.35, vz: 0, life: 0.45, size, color: DUST, fall: 0 });
+  puff(x: number, z: number, size = 0.15) {
+    this.add({ x: x + (Math.random() - 0.5) * 0.15, y: 0.12, z: z + (Math.random() - 0.5) * 0.15, vx: 0, vy: 0.35, vz: 0, life: 0.6, size, color: DUST, fall: 0 });
   }
   /** Удар: веер искр и облачко пыли в точке касания, `angle` смотрит вперёд по ходу */
   crash(x: number, z: number, angle: number) {
-    for (let i = 0; i < 12; i++) {
-      const a = angle + Math.PI + (Math.random() - 0.5) * 3.6, v = 2 + Math.random() * 3;
-      this.add({ x, y: 0.45, z, vx: Math.cos(a) * v, vy: 2.5 + Math.random() * 2.5, vz: Math.sin(a) * v, life: 0.5, size: 0.05, color: SPARK, fall: 13 });
+    for (let i = 0; i < 6; i++) {
+      const a = angle + Math.PI + (Math.random() - 0.5) * 3.6, v = 1.2 + Math.random() * 1.6;
+      this.add({ x, y: 0.45, z, vx: Math.cos(a) * v, vy: 1.8 + Math.random() * 1.5, vz: Math.sin(a) * v, life: 0.6, size: 0.055, color: SPARK, fall: 7 });
     }
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * Math.PI * 2;
-      this.add({ x, y: 0.4, z, vx: Math.cos(a) * 1.5, vy: 0.5, vz: Math.sin(a) * 1.5, life: 0.36, size: 0.075, color: DUST, fall: 0 });
+      this.add({ x, y: 0.4, z, vx: Math.cos(a) * 1.1, vy: 0.4, vz: Math.sin(a) * 1.1, life: 0.5, size: 0.075, color: DUST, fall: 0 });
     }
   }
   cheer(x: number, z: number) {

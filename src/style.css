@@ -1,4 +1,4 @@
-:root { color-scheme: light; --ground: #f6d9b4; --ink: #2f2440; --paper: #fffaf1; --main: #e5343f; }
+:root { color-scheme: light; --ground: #a5d47a; --ink: #27304a; --paper: #ffffff; --main: #2467ee; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ground); overscroll-behavior: none; }
@@ -14,12 +14,8 @@ header button { pointer-events: auto; }
 header div { display: flex; gap: 8px; }
 #fast[aria-pressed=true] { background: var(--ink); color: #fff; }
 #open-levels { display: flex; align-items: baseline; gap: 10px; padding-block: 14px; }
-#open-levels span { font-weight: 500; font-variant-numeric: tabular-nums; }
-@media (max-width: 420px) { button { padding: 0 13px; } #open-levels { display: grid; gap: 3px; padding-block: 5px; text-align: left; } #open-levels span { font-size: 13px; } }
-#fps { position: absolute; left: 12px; bottom: 8px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-#labels div { position: absolute; left: 0; top: 0; font-weight: 800; font-size: 14px; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
-#labels div { padding: 3px 7px; border-radius: 9px; background: var(--ink); color: #fff; }
+#labels div { position: absolute; left: 0; top: 0; width: 46px; height: 11px; border: 2px solid #fff; border-radius: 6px; background: linear-gradient(var(--color) 0 0) 0 / var(--full) 100% no-repeat #3d4460; transition: background-size .35s ease-out; }
 
 #hint, #dead-end { position: absolute; left: 50%; bottom: 14px; translate: -50% 0; width: max-content; max-width: calc(100vw - 24px); border-radius: 14px; background: var(--ink); color: #fff; }
 #hint { padding: 12px 16px; opacity: 0; pointer-events: none; transition: opacity .2s; }
@@ -28,11 +24,13 @@ header div { display: flex; gap: 8px; }
 #dead-end p { margin: 0; }
 
 dialog { width: min(340px, calc(100vw - 32px)); padding: 24px; border: 0; border-radius: 24px; background: var(--paper); color: var(--ink); text-align: center; }
-dialog[open] { display: grid; gap: 12px; }
-dialog::backdrop { background: rgb(47 36 64 / .5); }
+dialog[open] { display: grid; gap: 12px; animation: rise .35s cubic-bezier(.2, .9, .3, 1.15); }
+@keyframes rise { from { opacity: 0; transform: translateY(18px) scale(.96); } }
+@media (prefers-reduced-motion: reduce) { dialog[open] { animation: none; } }
+dialog::backdrop { background: rgb(39 48 74 / .45); }
 h2 { margin: 0; font-size: 28px; line-height: 1.1; font-weight: 800; }
 dialog p { margin: 0 0 6px; }
-dialog button:not(.main) { background: #f3e3cc; }
+dialog button:not(.main) { background: #e6ebf4; }
 #level-list { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 #level-list button { padding: 0; min-height: 50px; }
 #level-list button.done { background: #1f9d5b; color: #fff; }

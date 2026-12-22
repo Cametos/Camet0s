@@ -1,84 +1,105 @@
 import * as THREE from 'three';
-import { normalized, outline, type Pt } from '../core/shapes';
+import { rng } from '../core/random';
+import { normalized, type Pt } from '../core/shapes';
 import type { Level, ShapeName } from '../core/types';
 import { ROAD_WIDTH, type Layout } from './layout';
+import type { Theme } from './theme';
 
-export const GROUND = '#f6d9b4';
 const PX = 72, PAD = { top: 4, side: 1, bottom: 0.6 };
-const ASPHALT = '#8d7f95', DARK = '#4b4160', CURB = '#fffaf1';
-const ISLAND: Record<ShapeName, string> = {
-  circle: '#7fd0c4', heart: '#ff9db0', diamond: '#ffc95c', camera: '#a9b6f5', car: '#ffab7a', bus: '#8fd694', square: '#c9b3f2',
+const ASPHALT = '#69718a', LINE = '#f4f7fb', CURB = '#ffffff', PAVING = '#e4e7ee';
+const EMBLEM: Record<ShapeName, string> = {
+  circle: '#58bfe8', heart: '#ff7d99', diamond: '#ffc22e', camera: '#8c9ff5', car: '#ff9a5c', bus: '#ffcf3f', square: '#b69af0',
 };
 
 /** Вся разметка рисуется один раз в текстуру, поэтому в кадре это один прямоугольник */
-export function paintGround(level: Level, l: Layout): THREE.Mesh {
+export function paintGround(level: Level, l: Layout, theme: Theme): THREE.Mesh {
   const { field: f, center, lot } = l;
   const x0 = f.x - f.w / 2 - PAD.side, z0 = f.z - f.h / 2 - PAD.top;
-  const W = f.w + 2 * PAD.side, H = f.h + PAD.top + PAD.bottom;
+  const W = f.w + 2 * PAD.side, H = f.h + PAD.top + PAD.bottom, x1 = x0 + W, z1 = z0 + H;
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(W * PX);
   canvas.height = Math.round(H * PX);
   const c = canvas.getContext('2d')!;
-  c.fillStyle = GROUND;
+  c.fillStyle = theme.grass;
   c.fillRect(0, 0, canvas.width, canvas.height);
   c.scale(PX, PX);
   c.translate(-x0, -z0);
   c.lineJoin = c.lineCap = 'round';
-
+  const rect = (x: number, z: number, w: number, h: number, color: string) => { c.fillStyle = color; c.fillRect(x, z, w, h); };
+  const dot = (x: number, z: number, r: number, color: string) => { c.beginPath(); c.arc(x, z, r, 0, 7); c.fillStyle = color; c.fill(); };
   const trace = (pts: Pt[], close = true) => {
     c.beginPath();
     pts.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
     if (close) c.closePath();
   };
   const stroke = (color: string, width: number) => { c.strokeStyle = color; c.lineWidth = width; c.stroke(); };
-  const R = lot.ring;
-  const ring = () => { c.beginPath(); c.roundRect(lot.x - R, lot.z - R, 2 * R, 2 * R, 0.9); };
-  const line = (z: number, a: number, b: number) => { c.beginPath(); c.moveTo(a, z); c.lineTo(b, z); };
-  const far = x0 - 1, farRight = l.wide ? center.x + 5.6 : -far;
 
-  // Объезд, подъезд и выезд
-  ring(); stroke(CURB, 1.16);
-  if (l.wide) { line(l.laneZ, center.x - 4.6, lot.x - R); stroke(CURB, 1.16); }
-  line(l.outZ, far, farRight); stroke(CURB, 1.16);
-  ring(); stroke(ASPHALT, 0.98);
-  if (l.wide) { line(l.laneZ, center.x - 4.6, lot.x - R); stroke(ASPHALT, 0.98); }
-  line(l.outZ, far, farRight); stroke(ASPHALT, 0.98);
-
-  // Площадь с остановками
-  const half = l.stops.length * 1.05 + 0.15, top = l.outZ + 0.45;
-  c.beginPath(); c.roundRect(center.x - half, top - 0.4, half * 2, l.laneZ - top + 0.4, 0.3); c.fillStyle = ASPHALT; c.fill();
-  c.setLineDash([0.3, 0.35]);
-  ring(); stroke('#f3e6d6', 0.05); line(l.outZ, far, farRight); stroke('#f3e6d6', 0.05);
-  c.setLineDash([]);
-  for (const p of l.stops) {
-    c.beginPath(); c.roundRect(p.x - 0.82, p.y - 1.3, 1.64, 2.6, 0.22); c.fillStyle = DARK; c.fill();
-    c.beginPath(); c.roundRect(p.x - 0.72, p.y - 1.2, 1.44, 2.4, 0.16); stroke('#ffe9a8', 0.06);
+  // Газон с пятнами и цветами
+  const r = rng(level.id * 31);
+  for (let i = 0; i < 70; i++) {
+    c.beginPath(); c.ellipse(x0 + r() * W, z0 + r() * H, 0.3 + r() * 0.8, 0.15 + r() * 0.35, 0, 0, 7); c.fillStyle = theme.spot; c.fill();
+  }
+  for (let i = 0; i < 90; i++) {
+    const x = x0 + r() * W, z = z0 + r() * H, color = theme.flowers[Math.floor(r() * theme.flowers.length)];
+    for (let k = 0; k < 4; k++) dot(x + Math.cos(k * 1.57) * 0.05, z + Math.sin(k * 1.57) * 0.05, 0.04, color);
   }
 
-  // Парковка
-  const size = level.lotSize * lot.scale;
-  trace(outline(level.lot).map((p) => ({ x: lot.x + p.x * size, y: lot.z + p.y * size })));
-  stroke(CURB, 0.5); stroke(DARK, 0.34);
-  c.fillStyle = DARK; c.fill();
+  // Проезд с остановками, перед ним тротуар
+  const top = l.outZ - 0.55, bottom = l.laneZ + 0.58, lotLeft = lot.x - lot.ring - 0.6;
+  const roadEnd = l.wide ? lotLeft : x1;
+  rect(x0, top - 0.78, roadEnd - x0, 0.78, PAVING);
+  for (let x = Math.ceil(x0); x < roadEnd; x += 0.8) rect(x, top - 0.78, 0.025, 0.78, '#cfd4df');
+  rect(x0, top - 0.1, roadEnd - x0, 0.1, CURB);
+  rect(x0, top, roadEnd - x0, bottom - top, ASPHALT);
+  if (l.wide) { rect(x0, bottom, roadEnd - x0, 0.1, CURB); rect(x0, bottom + 0.1, roadEnd - x0, 0.45, PAVING); }
+
+  // Большая светлая стоянка
+  if (l.wide) { rect(lotLeft, z0, x1 - lotLeft, H, theme.lot); } else { rect(x0, bottom, W, z1 - bottom, theme.lot); }
+  const lotTop = l.wide ? z0 : bottom, from = l.wide ? lotLeft : x0;
+  for (let k = -4; k <= 4; k++) {
+    const x = lot.x + k * 3.1, z = lot.z + k * 3.1;
+    if (x > from) rect(x, lotTop, 0.03, z1 - lotTop, theme.seam);
+    if (z > lotTop) rect(from, z, x1 - from, 0.03, theme.seam);
+  }
+  if (l.wide) { rect(lotLeft - 0.1, z0, 0.1, top - z0, CURB); rect(lotLeft - 0.1, bottom, 0.1, z1 - bottom, CURB); } else rect(x0, bottom - 0.05, W, 0.1, CURB);
 
   // Фигура и дороги к ней: сначала бордюр у всех, потом покрытие, чтобы стыки были чистыми
   const path = l.figure.path.map((p) => ({ x: center.x + p.x, y: center.y + p.y }));
   const gate = path[Math.round(l.figure.gate * path.length) % path.length];
-  const all = () => [
-    () => trace(path), ...l.roads.map((road) => () => trace([path[0], ...road].slice(1), false)),
-  ];
-  for (const [color, extra] of [['#d9a873', 0.42], [CURB, 0.24], [ASPHALT, 0]] as const) {
-    for (const draw of all()) { draw(); stroke(color, ROAD_WIDTH + extra); }
-    // Проход к остановкам заканчивается ровно у проезда
+  for (const [color, extra] of [[theme.edge, 0.5], [CURB, 0.3], [ASPHALT, 0]] as const) {
+    trace(path); stroke(color, ROAD_WIDTH + extra);
+    for (const road of l.roads) { trace(road, false); stroke(color, ROAD_WIDTH + extra); }
     c.lineCap = 'butt';
-    trace([gate, { x: gate.x, y: l.outZ - 0.45 }], false); stroke(color, ROAD_WIDTH + extra);
+    trace([gate, { x: gate.x, y: top + 0.02 }], false); stroke(color, ROAD_WIDTH + extra);
     c.lineCap = 'round';
   }
   // Островок повторяет форму фигуры
-  const inner = normalized(level.figure).map((p) => ({ x: center.x + p.x * 2.45, y: center.y + p.y * 1.18 }));
-  trace(inner); stroke('#d9a873', 0.42); stroke(CURB, 0.24);
-  c.fillStyle = ISLAND[level.figure]; c.fill();
+  trace(normalized(level.figure).map((p) => ({ x: center.x + p.x * 2.45, y: center.y + p.y * 1.18 })));
+  stroke(theme.edge, 0.44); stroke(CURB, 0.28);
+  c.fillStyle = EMBLEM[level.figure]; c.fill();
   decorate(c, level.figure, center);
+
+  // Зебра через проезд ведёт от прохода к остановкам
+  for (let k = -2; k <= 2; k++) rect(center.x + k * 0.34 - 0.1, top + 0.08, 0.2, 0.92, LINE);
+
+  // Места остановки: рамка, жёлтый край и надпись
+  for (const p of l.stops) {
+    c.beginPath(); c.roundRect(p.x - 0.8, p.y - 1.5, 1.6, 3, 0.2); c.fillStyle = '#565d75'; c.fill(); stroke(LINE, 0.07);
+    c.beginPath(); c.moveTo(p.x - 0.6, p.y - 1.5); c.lineTo(p.x + 0.6, p.y - 1.5); stroke('#ffc928', 0.13);
+    c.save();
+    c.translate(p.x, p.y); c.rotate(-Math.PI / 2);
+    c.font = '800 0.62px Rubik, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = '#7d859e'; c.fillText('BUS', 0, 0.03);
+    c.restore();
+  }
+  // Полосы движения
+  const lineZ = (l.outZ + l.laneZ) / 2;
+  c.setLineDash([0.45, 0.4]); c.lineCap = 'butt';
+  for (const side of [-1, 1]) {
+    const inner = center.x + side * (l.stops.length * 1.05 + 0.4), outer = side < 0 ? x0 : roadEnd;
+    c.beginPath(); c.moveTo(inner, lineZ); c.lineTo(outer, lineZ); stroke(LINE, 0.07);
+  }
+  c.setLineDash([]);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -86,23 +107,32 @@ export function paintGround(level: Level, l: Layout): THREE.Mesh {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.set(x0 + W / 2, 0, z0 + H / 2);
-  // Выезд продолжается за края поля, чтобы было видно, куда уезжают машины
-  for (const [color, width, y] of [[CURB, 1.16, -0.02], [ASPHALT, 0.98, -0.01]] as const) {
-    const strip = new THREE.Mesh(new THREE.PlaneGeometry(60, width), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
-    strip.position.set(l.wide ? x0 - 28 - mesh.position.x : -mesh.position.x, mesh.position.z - l.outZ, y);
-    mesh.add(strip);
-  }
+  // За краями поля дорога и стоянка продолжаются теми же цветами
+  const FAR = 60;
+  const extend = (ax: number, az: number, bx: number, bz: number, color: string, y: number) => {
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(bx - ax, bz - az), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+    plane.position.set((ax + bx) / 2 - mesh.position.x, mesh.position.z - (az + bz) / 2, y);
+    mesh.add(plane);
+  };
+  extend(-FAR, top - 0.78, roadEnd, top - 0.1, PAVING, -0.03);
+  extend(-FAR, top - 0.1, roadEnd, bottom + (l.wide ? 0.1 : 0.05), CURB, -0.025);
+  extend(-FAR, top, roadEnd, bottom, ASPHALT, -0.02);
+  if (l.wide) extend(lotLeft, -FAR, FAR, FAR, theme.lot, -0.015);
+  else { extend(-FAR, bottom + 0.05, FAR, FAR, theme.lot, -0.015); for (const [y, a, b, color] of [[-0.03, top - 0.78, top - 0.1, PAVING], [-0.02, top, bottom, ASPHALT]] as const) extend(roadEnd, a, FAR, b, color, y); }
   return mesh;
 }
+
 
 /** Пара деталей на островке, чтобы фигура узнавалась */
 function decorate(c: CanvasRenderingContext2D, shape: ShapeName, { x, y }: Pt) {
   const dot = (dx: number, dy: number, r: number, color: string) => { c.beginPath(); c.arc(x + dx, y + dy, r, 0, 7); c.fillStyle = color; c.fill(); };
   const box = (dx: number, dy: number, w: number, h: number, color: string) => { c.beginPath(); c.roundRect(x + dx, y + dy, w, h, 0.12); c.fillStyle = color; c.fill(); };
+  const DARK = '#3d4460';
   if (shape === 'camera') { dot(0, 0.15, 0.68, CURB); dot(0, 0.15, 0.5, DARK); dot(-0.15, 0, 0.14, CURB); box(1.5, -0.3, 0.45, 0.3, CURB); }
   if (shape === 'bus') for (const dx of [-1.75, -0.85, 0.05, 0.95]) box(dx, -0.75, 0.7, 0.62, CURB);
   if (shape === 'car') { box(-0.95, -0.85, 0.8, 0.55, CURB); box(0.05, -0.85, 0.8, 0.55, CURB); }
-  if (shape === 'circle') { dot(0, 0, 0.8, CURB); dot(0, 0, 0.64, '#4fb6e0'); dot(0, 0, 0.24, CURB); }
+  if (shape === 'circle') { dot(0, 0, 0.8, CURB); dot(0, 0, 0.64, '#2f9fd6'); dot(0, 0, 0.24, CURB); }
+  if (shape === 'square') { dot(0, 0, 0.75, CURB); for (let k = 0; k < 6; k++) dot(Math.cos(k * 1.047) * 0.38, Math.sin(k * 1.047) * 0.38, 0.23, '#ff9fc0'); dot(0, 0, 0.22, '#ffd447'); }
   if (shape === 'heart') { dot(-1.1, -0.45, 0.24, CURB); dot(-0.72, -0.68, 0.12, CURB); }
   if (shape === 'diamond') { c.beginPath(); c.moveTo(x - 1.1, y); c.lineTo(x, y - 0.53); c.lineTo(x + 1.1, y); c.lineTo(x, y + 0.53); c.closePath(); c.fillStyle = CURB; c.fill(); }
 }

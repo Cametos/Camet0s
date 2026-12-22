@@ -4,9 +4,8 @@ import { resample, type Pt } from '../core/shapes';
 import type { Level } from '../core/types';
 
 /** Координаты сцены: x вправо, z (в точках это y) вниз по экрану */
-export const STOP_SCALE = 0.7;
 export const ROAD_WIDTH = 1.62;
-const FIGURE_Z = 4.45, STOP_Z = 10.05, OUT_Z = 8.25, LANE_Z = 12.15, LOT_HALF = 5.6, RING = 6.3;
+const FIGURE_Z = 4.45, STOP_Z = 10.2, OUT_Z = 8.12, LANE_Z = 12.42, LOT_HALF = 5.6, RING = 6.3;
 
 export interface Pose { x: number; y: number; angle: number }
 export interface Layout {
@@ -20,6 +19,7 @@ export interface Layout {
   stops: Pt[];
   outZ: number;
   laneZ: number;
+  /** Машины одного размера на парковке, в пути и на остановке */
   lot: { x: number; z: number; scale: number; ring: number };
 }
 
@@ -42,15 +42,15 @@ function entryRoad(from: Pt, center: Pt): Pose[] {
 
 export function layoutOf(level: Level, wide: boolean): Layout {
   const figure = figureOf(level.figure, level.roads);
-  const center = { x: wide ? -6.75 : 0, y: FIGURE_Z };
-  const lot = wide ? { x: 6.75, z: 6.75 } : { x: 0, z: LANE_Z + RING };
+  const center = { x: wide ? -6.95 : 0, y: FIGURE_Z };
+  const lot = wide ? { x: 7, z: 6.85 } : { x: 0, z: LANE_Z + RING };
   return {
     wide, figure, center,
-    field: wide ? { x: 0, z: 6.7, w: 27.4, h: 13.6 } : { x: 0, z: 12.4, w: 13.3, h: 25 },
+    field: wide ? { x: 0, z: 6.8, w: 27.8, h: 13.7 } : { x: 0, z: 12.55, w: 13.3, h: 25.3 },
     roads: figure.entries.map((e) => entryRoad(figurePoint(figure, center, e), center)),
     stops: Array.from({ length: level.stops }, (_, i) => ({ x: center.x + (i - (level.stops - 1) / 2) * 2.1, y: STOP_Z })),
     outZ: OUT_Z, laneZ: LANE_Z,
-    lot: { ...lot, scale: LOT_HALF / level.lotSize, ring: RING },
+    lot: { ...lot, scale: Math.min(0.95, LOT_HALF / level.lotSize), ring: RING },
   };
 }
 
@@ -103,7 +103,7 @@ export class Track {
     return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
   }
   pose(d: number): Pose {
-    const a = this.point(d - 0.45), b = this.point(d + 0.45);
+    const a = this.point(d - 0.8), b = this.point(d + 0.8);
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, angle: Math.atan2(b.y - a.y, b.x - a.x) };
   }
 }

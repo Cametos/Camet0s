@@ -3,7 +3,7 @@ import { boarded, type Game, type State } from './rules';
 import { ROWS } from './types';
 
 /** Сколько ряд бежит от выхода с фигуры до машины, секунд */
-export const RUN = 0.6;
+export const RUN = 0.75;
 const LEAVE_PAUSE = 0.2, CLEAR_STOP = 0.4;
 
 export interface Slot { row: number; color: number; since: number }

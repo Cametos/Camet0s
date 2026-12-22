@@ -32,7 +32,9 @@ export interface Recipe {
   block: number;
 }
 
-const GAP = 0.05;
+const GAP = 0.07;
+/** Больше парковка не растёт, иначе машины станут мелкими */
+const MAX_LOT = 8.2;
 /** Координаты округляются до проверок, чтобы в файле уровня лежало ровно то, что проверено */
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -47,6 +49,7 @@ function fillLot(r: Rng, recipe: Recipe): { vehicles: Vehicle[]; size: number } 
   const base = Math.sqrt((recipe.vehicles * 2.5) / 0.66 / area(shape));
   for (let attempt = 0; attempt < 14; attempt++) {
     const size = round(base * 1.03 ** attempt);
+    if (size > MAX_LOT) return null;
     const vehicles: Vehicle[] = [], boxes: ReturnType<typeof boxOf>[] = [];
     const fits = (v: Vehicle) => {
       const b = boxOf(v, GAP), c = Math.cos(b.angle), s = Math.sin(b.angle);
@@ -110,15 +113,15 @@ function buildCrowd(r: Rng, recipe: Recipe, vehicles: Vehicle[], order: number[]
   return rows;
 }
 
-/** Доля побед игрока, который берёт полезную машину, но в каждом восьмом ходе ошибается */
-export function winRate(level: Level, r: Rng, games = 30): number {
+/** Доля побед игрока, который берёт полезную машину, но в каждом восьмом ходе ошибается. `slip` = 1: жмёт наугад. */
+export function winRate(level: Level, r: Rng, games = 30, slip = 0.125): number {
   const g = createGame(level);
   let wins = 0;
   for (let i = 0; i < games; i++) {
     let s = start(g);
     while (status(g, s) === 'play') {
       const m = moves(g, s), opens = opening(g, s);
-      s = send(g, s, r() < 0.125 ? m[int(r, m.length)] : m.reduce((a, b) => (rank(g, s, b, opens) > rank(g, s, a, opens) ? b : a)));
+      s = send(g, s, r() < slip ? m[int(r, m.length)] : m.reduce((a, b) => (rank(g, s, b, opens) > rank(g, s, a, opens) ? b : a)));
     }
     if (status(g, s) === 'won') wins++;
   }
@@ -126,7 +129,7 @@ export function winRate(level: Level, r: Rng, games = 30): number {
 }
 
 /** Сколько секунд длится прохождение по решению, если на каждый ход уходит не меньше `think` секунд */
-export function playTime(level: Level, think = 3): number {
+export function playTime(level: Level, think = 2): number {
   const g = createGame(level), sim = new Sim(g, start(g), figureOf(level.figure, level.roads), () => 1.3);
   let ready = think;
   for (const v of level.solution) {

@@ -150,35 +150,3 @@ export class Fleet {
 
   dispose() { for (const list of this.meshes.values()) for (const m of list) { (m.material as THREE.Material).dispose(); m.dispose(); } }
 }
-
-/** Человечки: один вызов на всех, каждый целиком своего цвета */
-export class Crowd {
-  readonly mesh: THREE.InstancedMesh;
-  private array: Float32Array;
-  private tint = COLORS.map((c) => new THREE.Color(c));
-  private n = 0;
-  constructor(private max: number) {
-    const body = new THREE.CapsuleGeometry(0.125, 0.2, 2, 8).translate(0, 0.24, 0);
-    const head = new THREE.SphereGeometry(0.115, 8, 6).translate(0, 0.56, 0);
-    this.mesh = new THREE.InstancedMesh(mergeGeometries([body, head]), new THREE.MeshPhongMaterial({ shininess: 50, specular: '#444444' }), max);
-    this.mesh.frustumCulled = false;
-    this.mesh.castShadow = true;
-    this.mesh.setColorAt(0, this.tint[0]);
-    this.array = this.mesh.instanceMatrix.array as Float32Array;
-  }
-  begin() { this.n = 0; }
-  add(x: number, y: number, z: number, scale: number, color: number) {
-    if (this.n >= this.max) return;
-    const a = this.array, k = this.n * 16;
-    a.fill(0, k, k + 16);
-    a[k] = a[k + 5] = a[k + 10] = scale;
-    a[k + 12] = x; a[k + 13] = y; a[k + 14] = z; a[k + 15] = 1;
-    this.mesh.setColorAt(this.n++, this.tint[color]);
-  }
-  end() {
-    this.mesh.count = this.n;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.mesh.instanceColor!.needsUpdate = true;
-  }
-  dispose() { this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); this.mesh.dispose(); }
-}

@@ -16,7 +16,13 @@ const tiny = (vehicles: Vehicle[], rows: number[], capacity: number, stops = 1):
 });
 
 describe('готовые уровни', () => {
-  it('их десять, номера идут подряд', () => expect(levels.map((l) => l.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+  it('начинаются с короткого и растут плавно, не больше чем на 12 машин', () => {
+    expect(levels.map((l) => l.id)).toEqual(levels.map((_, i) => i + 1));
+    const cars = levels.map((l) => l.vehicles.length);
+    expect(cars[0]).toBeLessThanOrEqual(5);
+    cars.forEach((n, i) => { if (i) expect(n - cars[i - 1]).toBeLessThanOrEqual(12); });
+    expect(Math.max(...cars)).toBeLessThanOrEqual(55);
+  });
 
   it.each(levels)('уровень $id проходится по сохранённому решению', (level) => {
     const g = createGame(level);
@@ -32,11 +38,11 @@ describe('готовые уровни', () => {
     expect(Object.values(balance).every((n) => n === 0)).toBe(true);
   });
 
-  it.each(levels)('уровень $id: машины не пересекаются, есть диагонали, длится от 10 минут', (level) => {
+  it.each(levels)('уровень $id: машины не пересекаются, есть диагонали, сложность спокойная', (level) => {
     const b = level.vehicles.map((v) => boxOf(v));
     expect(b.some((x, i) => b.some((y, j) => j > i && overlaps(x, y)))).toBe(false);
-    expect(diagonalShare(level)).toBeGreaterThan(0.2);
-    expect(level.minutes).toBeGreaterThanOrEqual(10);
+    expect(diagonalShare(level)).toBeGreaterThanOrEqual(0.2);
+    expect(level.winRate).toBeGreaterThanOrEqual(0.85);
     expect(level.capacity).toBe(figureOf(level.figure, level.roads).capacity);
   });
 

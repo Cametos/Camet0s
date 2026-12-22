@@ -5,14 +5,14 @@ import { createGame, send, start } from './core/rules';
 import { solve } from './core/solver';
 import type { Level } from './core/types';
 import { Board } from './view/board';
-import { GROUND } from './view/ground';
+import { themeOf } from './view/theme';
 
 const levels = data as unknown as Level[];
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const all = (selector: string) => document.querySelectorAll<HTMLElement>(selector);
 
 // Сохранение: уровни длинные, поэтому запоминаются и сделанные ходы. Без хранилища игра работает так же.
-const KEY = 'bus-game-2';
+const KEY = 'bus-game-3';
 const saved: { level: number; done: number[]; taps: number[] } = { level: 1, done: [], taps: [] };
 try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* хранилище недоступно */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* хранилище недоступно */ } };
@@ -22,17 +22,18 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(GROUND);
+const sky = new THREE.Color();
+scene.background = sky;
 
 const TILT = (32 * Math.PI) / 180, COS = Math.cos(TILT), SIN = Math.sin(TILT);
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 140);
-scene.add(new THREE.HemisphereLight('#ffffff', '#cfae90', 2.2));
+scene.add(new THREE.HemisphereLight('#ffffff', '#b9c4d6', 2.3));
 const sun = new THREE.DirectionalLight('#fff4dd', 2.1);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.002;
 scene.add(sun, sun.target);
-const shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ color: '#2a1530', opacity: 0.3 }));
+const shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ color: '#1c2440', opacity: 0.26 }));
 shade.rotation.x = -Math.PI / 2;
 shade.position.y = 0.01;
 shade.receiveShadow = true;
@@ -79,6 +80,7 @@ function openLevel(id: number, taps: number[] = []) {
   }
   try { board = new Board(levels[id - 1], isWide(), taps); } catch { board = new Board(levels[id - 1], isWide()); }
   scene.add(board.scene);
+  sky.set(themeOf(board.level).grass);
   Object.assign(saved, { level: id, taps: board.taps });
   save();
   shown = false;
@@ -200,7 +202,7 @@ function showEnd() {
     saved.taps = [];
     save();
     const last = id === levels.length;
-    $('won-text').textContent = last ? 'Это был последний уровень прототипа.' : 'Все уехали, парковка пуста.';
+    $('won-text').textContent = last ? 'Это был последний уровень. Можно пройти всё ещё раз.' : 'Все уехали, парковка пуста.';
     $('next').textContent = last ? 'К первому уровню' : 'Дальше';
   }
   $<HTMLDialogElement>(won ? 'won' : 'stuck').showModal();
@@ -218,14 +220,27 @@ function drawLabels() {
     let el = tags.get(l.key);
     if (!el) { el = document.createElement('div'); tags.set(l.key, el); $('labels').append(el); }
     live.add(l.key);
-    setText(el, l.text);
+    el.style.setProperty('--full', `${l.full * 100}%`);
+    el.style.setProperty('--color', l.color);
     const p = toScreen(l.x, 0, l.z);
     el.hidden = false;
     el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
   }
   for (const [k, el] of tags) if (!live.has(k)) el.hidden = true;
   setText($('level-name'), `Уровень ${board.level.id}`);
-  setText($('left'), `машин ${board.carsLeft}, людей ${board.peopleLeft}`);
+}
+
+// Если кадров мало, один раз снижаем чёткость. Не помогло, значит дело не в ней: возвращаем.
+let slow = 0, trial = 0, before = 0;
+function tune(fps: number) {
+  if (document.hidden || trial > 3 || devicePixelRatio <= 1) return;
+  if (!trial) {
+    slow = fps < 45 ? slow + 1 : 0;
+    if (slow < 4) return;
+    before = fps;
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * 0.7);
+  } else if (trial === 3 && fps < before * 1.2) renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  trial++;
 }
 
 let last = performance.now(), frames = 0, since = last;
@@ -238,8 +253,10 @@ function frame(time: number) {
   drawLabels();
   if (!shown && board.status !== 'play' && board.settled) showEnd();
   frames++;
-  if (time - since > 500) {
-    setText($('fps'), `${Math.round((frames * 1000) / (time - since))} к/с`);
+  if (time - since > 1000) {
+    const fps = (frames * 1000) / (time - since);
+    setText($('fps'), `${Math.round(fps)} к/с`);
+    tune(fps);
     frames = 0;
     since = time;
   }

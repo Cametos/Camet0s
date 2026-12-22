@@ -3,54 +3,61 @@ import { crowdSize, depth, diagonalShare, playTime, tryLevel, winRate, type Patt
 import { rng } from '../src/core/random';
 import type { Level, ShapeName } from '../src/core/types';
 
-/** Уровень без ошибок и с ходом раз в три секунды должен длиться не меньше */
-const MINUTES = 10;
-
-const recipe = (
-  vehicles: number, colors: number, lot: ShapeName, pattern: Pattern,
-  figure: ShapeName, roads: number, stops: number, open: number, block: number,
-): Recipe => ({ vehicles, colors, lot, pattern, figure, roads, stops, open, block });
-
-const recipes: Recipe[] = [
-  recipe(110, 7, 'square', 'core', 'circle', 1, 5, 4, 4),
-  recipe(114, 7, 'circle', 'tilted', 'heart', 2, 5, 4, 5),
-  recipe(116, 7, 'diamond', 'halves', 'diamond', 2, 5, 3, 5),
-  recipe(118, 7, 'square', 'frame', 'camera', 2, 5, 4, 5),
-  recipe(120, 7, 'heart', 'tilted', 'car', 2, 5, 4, 4),
-  recipe(118, 8, 'circle', 'bands', 'bus', 3, 5, 5, 4),
-  recipe(122, 8, 'square', 'corners', 'heart', 2, 5, 5, 4),
-  recipe(116, 9, 'diamond', 'core', 'circle', 3, 5, 6, 3),
-  recipe(120, 9, 'circle', 'frame', 'camera', 3, 4, 4, 3),
-  recipe(124, 10, 'square', 'tilted', 'bus', 3, 4, 5, 3),
+/**
+ * Первый уровень на несколько касаний, дальше плавный рост. После больших уровней
+ * идёт передышка, чтобы игра оставалась спокойной.
+ */
+const CARS = [
+  4, 9, 15, 20, 24, 28, 24, 32, 36, 40,
+  30, 38, 42, 36, 45, 34, 42, 45, 40, 46,
+  38, 44, 46, 42, 48, 44, 46, 48, 45, 48,
 ];
+/** Осторожный игрок с редкими ошибками должен выигрывать не реже */
+const CALM = 0.85;
+/** Как часто должен побеждать тот, кто жмёт наугад: в начале почти всегда, дальше порядок важнее */
+const luck = (i: number) => Math.max(0.35, 1 - i * 0.035);
 
-const made = recipes.map((base, i) => {
-  const r = rng(2000 + i);
-  const rec = { ...base };
-  let best: { level: Level; score: number } | null = null;
-  for (let k = 0, good = 0; good < 3; k++) {
-    if (k > 60) throw new Error(`уровень ${i + 1}: вариант не найден`);
-    const level = tryLevel(r, i + 1, rec);
-    if (!level) continue;
-    level.minutes = playTime(level) / 60;
-    if (level.minutes < MINUTES) { rec.vehicles += 4; continue; }
-    good++;
-    level.winRate = winRate(level, r);
-    // Чем дальше уровень, тем охотнее берём запутанный вариант
-    const score = depth(level) + (1 - level.winRate) * (i / 9);
-    if (!best || score > best.score) best = { level, score };
-  }
-  const { level } = best!;
-  level.minutes = Math.round(level.minutes * 10) / 10;
-  return level;
+const LOTS: ShapeName[] = ['square', 'circle', 'diamond', 'square', 'circle', 'heart', 'square', 'circle'];
+const PATTERNS: Pattern[] = ['tilted', 'halves', 'core', 'frame', 'tilted', 'corners', 'bands'];
+const FIGURES: ShapeName[] = ['circle', 'heart', 'square', 'diamond', 'camera', 'car', 'bus'];
+
+/** Ромб и сердце вмещают меньше, поэтому крупным уровням достаются квадрат и круг */
+const lotOf = (i: number): ShapeName => {
+  const lot = i < 2 ? 'square' : LOTS[i % LOTS.length];
+  return (lot === 'diamond' && CARS[i] > 22) || (lot === 'heart' && CARS[i] > 28) || CARS[i] > 38 ? 'square' : lot;
+};
+
+const recipe = (i: number): Recipe => ({
+  vehicles: CARS[i],
+  colors: Math.min(10, 3 + Math.floor(i / 3)),
+  lot: lotOf(i),
+  pattern: PATTERNS[i % PATTERNS.length],
+  figure: FIGURES[i % FIGURES.length],
+  roads: i < 2 ? 1 : i % 5 === 4 ? 3 : 2,
+  stops: 5,
+  open: i < 4 ? 2 : 2 + (i % 3 === 0 ? 1 : 0),
+  block: i < 4 ? 6 : 10,
 });
 
-// Первый уровень знакомит с одной дорогой, остальные идут от лёгких к трудным
-const levels = [made[0], ...made.slice(1).sort((a, b) => b.winRate - a.winRate || a.minutes - b.minutes)];
-levels.forEach((level, i) => {
-  level.id = i + 1;
+const levels = CARS.map((_, i) => {
+  const r = rng(3000 + i), rec = recipe(i);
+  let best: { level: Level; score: number; random: number } | null = null;
+  for (let k = 0, good = 0; good < 8 && k < 60; k++) {
+    const level = tryLevel(r, i + 1, rec);
+    if (!level || diagonalShare(level) < 0.2) continue;
+    level.winRate = winRate(level, r, 40);
+    if (level.winRate < CALM) continue;
+    good++;
+    const random = winRate(level, r, 40, 1);
+    const score = depth(level) * (i < 3 ? -1 : 0.5) - Math.abs(random - luck(i)) * 2;
+    if (!best || score > best.score) best = { level, score, random };
+  }
+  if (!best) throw new Error(`уровень ${i + 1}: спокойный вариант не найден`);
+  const { level, random } = best;
+  level.minutes = Math.round((playTime(level) / 60) * 10) / 10;
   console.log(`${level.id}: машин ${level.vehicles.length}, людей ${crowdSize(level)}, минут ${level.minutes}, заперто ${Math.round(depth(level) * 100)}%, `
-    + `диагональных ${Math.round(diagonalShare(level) * 100)}%, победы ${Math.round(level.winRate * 100)}%, ${level.figure}/${level.lot}`);
+    + `диагональных ${Math.round(diagonalShare(level) * 100)}%, победы ${Math.round(level.winRate * 100)}%, наугад ${Math.round(random * 100)}%, парковка ${level.lotSize}, ${level.figure}/${level.lot}`);
+  return level;
 });
 
 writeFileSync(new URL('../src/levels.json', import.meta.url), '[\n' + levels.map((l) => JSON.stringify(l)).join(',\n') + '\n]\n');
