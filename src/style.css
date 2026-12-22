@@ -40,6 +40,51 @@ i[data-icon] { display: block; }
 #bonuses .picking { background: var(--ink); color: #fff; }
 #bonuses .picking::after { content: ''; position: absolute; inset: -4px; border: 3px solid #ffc928; border-radius: 18px; animation: glow 1s infinite alternate; }
 
+#pass-open { position: absolute; left: 10px; top: 64px; width: 48px; height: 48px; padding: 0 0 4px; display: grid; place-items: center; }
+#pass-open .icon { width: 30px; height: 30px; }
+#pass-open .count { position: absolute; top: -5px; right: -6px; min-width: 22px; padding: 5px 6px; border-radius: 12px; background: #d81f2a; color: #fff; font-size: 13px; line-height: 1; box-shadow: 0 0 0 2px #fff; }
+
+.meter { display: grid; grid-template-columns: 34px 1fr 38px; align-items: center; gap: 8px; }
+.meter .art { width: 34px; height: 34px; }
+.meter .bar { position: relative; height: 24px; border-radius: 12px; background: #dbe1ed; overflow: hidden; }
+.meter .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 12px; background: #ffc928; transition: width .5s; }
+.meter .bar b { position: relative; display: block; font-size: 14px; line-height: 24px; }
+.meter .step { height: 34px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 17px; line-height: 34px; }
+#won-pass { display: grid; gap: 6px; }
+h3 { margin: 4px 0 -3px; font-size: 16px; font-weight: 700; text-align: left; }
+#tasks { display: grid; gap: 6px; }
+.task { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; padding: 8px 11px; border-radius: 14px; text-align: left; font-size: 15px; line-height: 1.2; background: linear-gradient(90deg, #ffe9a8 var(--part), #f1f4fa 0); }
+.task small { grid-row: 2; font-size: 13px; color: #4d5672; }
+.task .stars { grid-area: 1 / 2 / 3 / 3; align-self: center; display: flex; align-items: center; gap: 4px; font-weight: 800; }
+.task .icon { width: 21px; height: 21px; }
+.task.done { background: #d6f0e1; }
+#gold-offer { display: grid; grid-template-columns: 42px 1fr auto; align-items: center; gap: 10px; padding: 10px; border-radius: 17px; background: #ffe9a8; text-align: left; }
+#gold-offer b { display: block; line-height: 1.2; }
+#gold-offer small { display: block; font-size: 13px; line-height: 1.25; }
+#gold-offer button { display: flex; align-items: center; gap: 4px; padding: 0 11px 3px 8px; background: #fff; }
+#gold-offer button .icon { width: 22px; height: 22px; }
+#pass-note { margin: 0; color: #b3151f; font-weight: 700; }
+#pass-note:empty { display: none; }
+#outfits { display: flex; flex-wrap: wrap; gap: 7px; }
+#outfits button { flex: 1; padding-inline: 8px; font-size: 14px; }
+#outfits button[aria-pressed=true] { background: var(--ink); color: #fff; }
+.track-head, #track li { display: grid; grid-template-columns: 1fr 34px 1fr; align-items: center; gap: 8px; }
+.track-head { font-weight: 700; font-size: 14px; }
+#track { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.cell { position: relative; display: flex; align-items: center; justify-content: center; gap: 7px; height: 54px; border-radius: 15px; background: #f1f4fa; font-size: 15px; }
+.cell .icon { width: 34px; height: 34px; }
+.cell:last-child { background: #fff3cf; }
+.cell.past { background: #d6f0e1; }
+.cell.past > .icon { opacity: .4; }
+.cell.ready { box-shadow: 0 0 0 3px #ffc928; }
+.cell .lock { position: absolute; right: -3px; top: -4px; }
+.cell .lock .icon { width: 19px; height: 19px; }
+#track .num { height: 30px; border-radius: 10px; background: #dbe1ed; font-size: 15px; line-height: 30px; }
+#track .open .num { background: #ffc928; }
+/* Значков здесь много: двигаются только награды, которые можно забрать */
+#track .cell:not(.ready) .icon *, #tasks .icon * { animation: none; }
+.foot { position: sticky; bottom: -22px; display: grid; gap: 8px; margin: 0 -22px -22px; padding: 10px 22px 18px; background: var(--paper); }
+
 #finger { position: absolute; left: 0; top: 0; pointer-events: none; filter: drop-shadow(0 3px 4px rgb(28 36 64 / .35)); }
 #finger svg { display: block; animation: point 1s infinite ease-in-out; transform-origin: 40% 0; }
 @keyframes point { 50% { transform: translate(5px, 9px) scale(.92); } }
@@ -142,6 +187,7 @@ input[type=text]::placeholder { color: #6b7590; }
   header { gap: 5px; inset-inline: 6px; }
   header div { gap: 5px; }
   #pause-open { width: 42px; }
+  #pass-open { left: 6px; width: 42px; height: 44px; }
   #level-name { padding-inline: 8px; font-size: 13px; }
   #fast { min-width: 40px; font-size: 14px; }
   #wallet { padding-inline: 7px 8px; font-size: 13px; gap: 3px; }

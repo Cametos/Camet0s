@@ -80,12 +80,13 @@ export function paintGround(level: Level, l: Layout, theme: Theme, shadows: (c: 
   for (let k = -2; k <= 2; k++) rect(center.x + k * 0.42 - 0.12, top + 0.06, 0.24, 0.8, LINE);
 
   // Места остановки: рамка, жёлтый край и надпись
-  l.stops.forEach((p, i) => paintStop(c, p.x, p.y, i < level.stops ? 'usual' : i === level.stops ? 'gull' : 'closed'));
+  // Место чайки не нарисовано: оно появляется, только когда чайка несёт машину
+  l.stops.forEach((p, i) => { if (i !== level.stops) paintStop(c, p.x, p.y, i < level.stops ? 'usual' : 'closed'); });
   // Полосы движения
   const lineZ = (l.outZ + l.laneZ) / 2;
   c.setLineDash([0.45, 0.4]); c.lineCap = 'butt';
   for (const side of [-1, 1]) {
-    const inner = center.x + side * (l.stops.length + 0.3), outer = side < 0 ? x0 : x1;
+    const inner = center.x + side * (level.stops + (side < 0 ? 0.3 : 2.3)), outer = side < 0 ? x0 : x1;
     c.beginPath(); c.moveTo(inner, lineZ); c.lineTo(outer, lineZ); stroke(LINE, 0.07);
   }
   c.setLineDash([]);
@@ -114,22 +115,18 @@ export function paintGround(level: Level, l: Layout, theme: Theme, shadows: (c: 
 
 
 /** Место остановки: обычное, золотое для чайки или ещё закрытое с плюсом */
-function paintStop(c: CanvasRenderingContext2D, x: number, z: number, kind: 'usual' | 'gull' | 'closed') {
-  const edge = kind === 'gull' ? '#ffc928' : LINE;
+function paintStop(c: CanvasRenderingContext2D, x: number, z: number, kind: 'usual' | 'closed') {
+  const edge = LINE;
   c.save();
   c.translate(x, z); c.rotate(-TILT);
   if (kind === 'closed') c.globalAlpha = 0.75;
-  c.beginPath(); c.roundRect(-0.76, -1.5, 1.52, 3, 0.2); c.fillStyle = kind === 'gull' ? '#6a6350' : '#565d75'; c.fill();
+  c.beginPath(); c.roundRect(-0.76, -1.5, 1.52, 3, 0.2); c.fillStyle = '#565d75'; c.fill();
   if (kind === 'closed') c.setLineDash([0.26, 0.2]);
   c.strokeStyle = edge; c.lineWidth = 0.07; c.stroke();
   c.setLineDash([]);
   if (kind === 'closed') {
     c.fillStyle = '#5fd68a';
     c.beginPath(); c.roundRect(-0.36, -0.1, 0.72, 0.2, 0.08); c.roundRect(-0.1, -0.36, 0.2, 0.72, 0.08); c.fill();
-  } else if (kind === 'gull') {
-    // Силуэт чайки в полёте
-    c.strokeStyle = edge; c.lineWidth = 0.16;
-    c.beginPath(); c.moveTo(-0.5, 0.02); c.quadraticCurveTo(-0.27, -0.38, 0, 0.08); c.quadraticCurveTo(0.27, -0.38, 0.5, 0.02); c.stroke();
   } else {
     c.beginPath(); c.moveTo(-0.56, -1.5); c.lineTo(0.56, -1.5); c.strokeStyle = '#ffc928'; c.lineWidth = 0.13; c.stroke();
     c.rotate(-Math.PI / 2);

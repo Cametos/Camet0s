@@ -5,8 +5,9 @@ import { apply, BONUSES, harmless, pulled, replay, type BonusId, type Step } fro
 import { solve } from './core/solver';
 import type { Level } from './core/types';
 import { buy, dayOf, GEM_COINS, giftReady, GIFTS, KIT_GEMS, newPlayer, open, Players, PRICE, takeGift, UNLOCK, win, type Player, type Prize } from './player';
+import { buyGold, claim, daysLeft, earn, FREE, GOLD, GOLD_GEMS, passOf, STEP, stepOf, STEPS, TASK_STARS, tasksOf, waiting, type Outfit, type PassPrize, type TaskId } from './pass';
 import { Board } from './view/board';
-import { BONUS_TEXT, icon, type IconName } from './view/icons';
+import { BONUS_TEXT, icon, OUTFIT_TEXT, type IconName } from './view/icons';
 import { COLORS } from './view/models';
 import { Pace } from './view/pace';
 import { Sound } from './view/sound';
@@ -24,7 +25,7 @@ let player: Player = players.current!;
 const save = () => players.save();
 
 /** Видна в меню уровней: по ней понятно, не открыта ли старая копия */
-const VERSION = 13;
+const VERSION = 14;
 
 const canvas = $<HTMLCanvasElement>('scene');
 // На телефонах аппаратное сглаживание почти бесплатно. Встроенной графике компьютера оно стоит
@@ -83,6 +84,7 @@ function openLevel(id: number, taps: Step[] = []) {
   }
   try { board = new Board(levels[id - 1], taps); } catch (e) { console.warn('ходы не восстановились', e); board = new Board(levels[id - 1]); }
   scene.add(board.scene);
+  board.wear(player.wears);
   board.onSound = (name, value) => sound.play(name, value);
   pace.restart();
   sky.set(themeOf(board.level).grass);
@@ -287,6 +289,7 @@ const bonusButtons = new Map(BONUSES.map((id) => {
 }));
 function drawBonuses() {
   drawMoney();
+  drawPassButton();
   for (const [id, b] of bonusButtons) {
     const has = player.opened.includes(id), n = player.bag[id], [text, count] = b.querySelectorAll<HTMLElement>('span, .count');
     b.className = !has ? 'locked' : id === 'gull' && picking ? 'picking' : n ? '' : 'empty';
@@ -298,8 +301,9 @@ function drawBonuses() {
   }
 }
 
-function prizeChips(prize: Prize) {
+function prizeChips(prize: PassPrize) {
   const list: [IconName, number][] = [['coin', prize.coins ?? 0], ['gem', prize.gems ?? 0], ...BONUSES.map((id): [IconName, number] => [id, prize.bag?.[id] ?? 0])];
+  if (prize.outfit) list.push([prize.outfit, 1]);
   return list.filter(([, n]) => n).map(([name, n]) => {
     const chip = el('span', 'chip');
     chip.innerHTML = icon(name);
@@ -368,6 +372,101 @@ $('gift-take').addEventListener('click', () => {
   bumpMoney();
 });
 
+// Battle Pass
+const TASK_TEXT: Record<TaskId, (n: number) => string> = {
+  wins: (n) => `Пройти уровни: ${n}`, cars: (n) => `Отправить машин: ${n}`, people: (n) => `Развезти человечков: ${n}`,
+  bonus: () => 'Победить с помощью бонуса', fresh: () => 'Пройти новый уровень',
+};
+function drawPassButton() {
+  const pass = passOf(player, new Date()), n = waiting(pass), count = $('pass-open').querySelector<HTMLElement>('.count')!;
+  count.hidden = !n;
+  setText(count, String(n));
+  $('open-pass').classList.toggle('warm', n > 0);
+  $('pass-open').ariaLabel = `Battle Pass, ступень ${stepOf(pass)} из ${STEPS}${n ? `, можно забрать наград: ${n}` : ''}`;
+}
+/** Полоса до следующей ступени */
+function passMeter(at: HTMLElement) {
+  const pass = passOf(player, new Date()), step = stepOf(pass), end = step === STEPS, inside = end ? STEP : pass.stars % STEP;
+  const bar = el('span', 'bar'), fill = el('i'), star = el('i', 'art');
+  star.innerHTML = icon('star');
+  fill.style.width = `${(inside / STEP) * 100}%`;
+  bar.append(fill, el('b', '', end ? 'Всё открыто!' : `${inside} из ${STEP}`));
+  at.replaceChildren(star, bar, el('b', 'step', String(step)));
+}
+function prizeCell(prize: PassPrize, state: 'past' | 'ready' | 'next' | 'closed') {
+  const cell = el('div', `cell ${state}`), [name, n] = prize.outfit ? [prize.outfit, 1] as const : prize.coins ? ['coin', prize.coins] as const
+    : prize.gems ? ['gem', prize.gems] as const : Object.entries(prize.bag!)[0] as [BonusId, number];
+  cell.innerHTML = icon(name);
+  cell.append(el('b', '', name === 'cap' || name === 'crown' ? OUTFIT_TEXT[name] : n > 1 || name === 'coin' ? `×${n}` : ''));
+  if (state === 'closed') cell.insertAdjacentHTML('beforeend', `<i class="lock">${icon('lock')}</i>`);
+  const said = name === 'coin' ? 'Монеты' : name === 'gem' ? 'Алмазы' : name === 'cap' || name === 'crown' ? OUTFIT_TEXT[name] : BONUS_TEXT[name as BonusId].name;
+  cell.role = 'img';
+  cell.ariaLabel = `${said}: ${n}. ${{ past: 'Получено', ready: 'Можно забрать', next: 'Ещё не открыто', closed: 'Нужна золотая дорожка' }[state]}`;
+  return cell;
+}
+function drawPass() {
+  const now = new Date(), pass = passOf(player, now), step = stepOf(pass), n = waiting(pass), left = daysLeft(now);
+  setText($('pass-season'), `Сезон ${pass.season}, ${left === 1 ? 'последний день' : `осталось дней: ${left}`}`);
+  passMeter($('pass-meter'));
+  $('tasks').replaceChildren(...tasksOf(now).map((t) => {
+    const have = Math.min(t.goal, pass.tally[t.id]), row = el('div', have === t.goal ? 'task done' : 'task'), prize = el('span', 'stars');
+    prize.innerHTML = icon('star');
+    prize.prepend(have === t.goal ? 'Готово' : `+${TASK_STARS}`);
+    row.style.setProperty('--part', `${(have / t.goal) * 100}%`);
+    row.append(el('span', '', TASK_TEXT[t.id](t.goal)), el('small', '', `${have} из ${t.goal}`), prize);
+    return row;
+  }));
+  $('outfits').hidden = !player.outfits.length;
+  $('outfits').replaceChildren(...([undefined, ...player.outfits] as (Outfit | undefined)[]).map((o) => {
+    const b = el('button', '', o ? OUTFIT_TEXT[o] : 'Без наряда') as HTMLButtonElement;
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(player.wears === o));
+    b.addEventListener('click', () => { player.wears = o; board.wear(o); save(); drawPass(); });
+    return b;
+  }));
+  $('gold-offer').hidden = pass.gold;
+  $('gold-buy').innerHTML = icon('gem');
+  $('gold-buy').append(String(GOLD_GEMS));
+  $('gold-buy').ariaLabel = `Открыть золотую дорожку за ${GOLD_GEMS} алмазов`;
+  $('gold-buy').classList.toggle('poor', player.gems < GOLD_GEMS);
+  $('track').replaceChildren(...FREE.map((prize, i) => {
+    const row = el('li', i < step ? 'open' : '');
+    const state = (taken: number) => (i < taken ? 'past' : i < step ? 'ready' : 'next');
+    row.append(prizeCell(prize, state(pass.free)), el('b', 'num', String(i + 1)), prizeCell(GOLD[i], pass.gold ? state(pass.paid) : 'closed'));
+    return row;
+  }));
+  $('pass-claim').hidden = !n;
+  setText($('pass-claim'), `Забрать награды: ${n}`);
+}
+function openPass() {
+  setText($('pass-note'), '');
+  drawPass();
+  show('pass');
+  dialog('pass').scrollTop = 0;
+}
+$('pass-open').addEventListener('click', openPass);
+$('gold-buy').addEventListener('click', () => {
+  if (!buyGold(player, new Date())) { setText($('pass-note'), `Не хватает алмазов: ${GOLD_GEMS - player.gems}. Их дают за каждый пятый уровень, в подарках и здесь.`); return; }
+  setText($('pass-note'), '');
+  sound.play('magic');
+  save();
+  drawBonuses();
+  drawPass();
+});
+$('pass-claim').addEventListener('click', () => {
+  passOf(player, new Date());
+  const got = claim(player);
+  if (got.outfit) board.wear(got.outfit);
+  save();
+  drawBonuses();
+  drawPass();
+  bumpMoney();
+  sound.play('coin');
+  $('got-list').replaceChildren(...prizeChips(got));
+  setText($('got-text'), got.outfit ? `${OUTFIT_TEXT[got.outfit]} уже на человечках. Сменить наряд можно в Battle Pass.` : 'Всё это уже у вас.');
+  show('got');
+});
+
 /** Новые бонусы и подарок дня: показываются между уровнями */
 function greet() {
   const fresh = open(player);
@@ -424,6 +523,7 @@ fromPause('restart', () => (board.taps.length > 5 ? show('again') : openLevel(bo
 fromPause('open-shop', openShop.bind(null, undefined));
 fromPause('open-gift', openGift);
 fromPause('open-hello', openHello);
+fromPause('open-pass', openPass);
 $('wallet').addEventListener('click', () => openShop());
 fromPause('open-levels', () => {
   $('level-list').replaceChildren(...levels.map((l) => {
@@ -471,12 +571,20 @@ function showEnd() {
   const won = board.status === 'won', { id } = board.level;
   if (won) {
     sound.play('win');
+    const first = !player.done.includes(id), { stars, done } = earn(player, board.origin, board.taps, first, new Date());
     const prize = win(player, id), last = id === levels.length;
     save();
     bumpMoney();
     $('won-text').textContent = last ? 'Это был последний уровень. Можно пройти всё ещё раз.' : 'Все уехали, парковка пуста.';
     $('next').textContent = last ? 'К первому уровню' : 'Дальше';
-    $('won-prize').replaceChildren(...prizeChips(prize));
+    const chip = el('span', 'chip');
+    chip.innerHTML = icon('star');
+    chip.append(`+${stars}`);
+    $('won-prize').replaceChildren(...prizeChips(prize), chip);
+    const meter = el('div', 'meter');
+    passMeter(meter);
+    $('won-pass').replaceChildren(meter, ...done.map((t) => el('small', '', `Задание выполнено: ${TASK_TEXT[t.id](t.goal)}`)));
+    drawPassButton();
     burst(document.querySelector<HTMLElement>('#won .burst')!);
     window.setTimeout(() => sound.play('coin'), 750);
   } else {

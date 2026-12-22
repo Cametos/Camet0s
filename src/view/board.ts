@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Outfit } from '../pass';
 import { angleOf, collision } from '../core/geometry';
 import { apply, harmless, pulled, repaint, replay, canLift, type Position, type Step } from '../core/bonus';
 import { activeBlockers, boarded, canLeave, status, type Game, type State } from '../core/rules';
@@ -126,13 +127,15 @@ export class Board {
     return { x: lot.x + v.x * lot.scale, y: lot.z + v.y * lot.scale };
   }
 
-  /** Место чайки или закрытая остановка под пальцем */
-  spotAt(x: number, z: number): 'gull' | 'stop' | null {
+  wear(kind?: Outfit) { this.crowd.wear(kind); }
+
+  /** Закрытая остановка под пальцем */
+  spotAt(x: number, z: number): 'stop' | null {
     const n = this.level.stops, near = (i: number) => {
       const p = this.layout.stops[i], dz = z - p.y;
       return Math.abs(x - p.x - dz * Math.tan(TILT)) < 0.95 && Math.abs(dz) < 1.7;
     };
-    return near(n) && this.sim.isFree(n) ? 'gull' : near(n + 1) && !this.state.extra ? 'stop' : null;
+    return near(n + 1) && !this.state.extra ? 'stop' : null;
   }
 
   tap(x: number, z: number): TapResult {

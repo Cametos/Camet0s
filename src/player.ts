@@ -1,3 +1,4 @@
+import type { Outfit, Pass } from './pass';
 import { BONUSES, type BonusId, type Step } from './core/bonus';
 
 export type Bag = Record<BonusId, number>;
@@ -15,6 +16,11 @@ export interface Player {
   /** День последнего подарка и сколько подарков получено */
   giftDay: string;
   gifts: number;
+  /** Battle Pass текущего сезона */
+  pass?: Pass;
+  /** Наряды человечков: какие есть и какой надет */
+  outfits: Outfit[];
+  wears?: Outfit;
 }
 export interface Prize { coins?: number; gems?: number; bag?: Partial<Bag> }
 
@@ -28,7 +34,7 @@ const one = (id: BonusId): Prize => ({ bag: { [id]: 1 } });
 export const GIFTS: Prize[] = [{ coins: 10 }, one('hint'), { coins: 20 }, { gems: 1 }, one('stop'), { coins: 30 }, { gems: 2, bag: { gull: 1 } }];
 
 export const newPlayer = (name: string): Player => ({
-  name, level: 1, done: [], taps: [], coins: 0, gems: 0, bag: { hint: 0, stop: 0, gull: 0, sort: 0, paint: 0 }, opened: [], giftDay: '', gifts: 0,
+  name, level: 1, done: [], taps: [], coins: 0, gems: 0, bag: { hint: 0, stop: 0, gull: 0, sort: 0, paint: 0 }, opened: [], giftDay: '', gifts: 0, outfits: [],
 });
 
 export function give(p: Player, prize: Prize) {
@@ -111,6 +117,8 @@ export class Players {
       }
       Object.defineProperty(players, name, { value: p, enumerable: true, configurable: true, writable: true });
     }
+    // Игроки прежних версий получают поля, которых тогда ещё не было
+    Object.assign(players[name], { ...newPlayer(name), ...players[name] });
     this.data.current = name;
     this.save();
     return players[name];

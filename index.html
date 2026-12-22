@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Автобусы и человечки</title>
-<meta name="claude:search" content="Браузерная головоломка: машины выезжают с забитой стоянки по стрелкам, в том числе по диагонали, и забирают человечков своего цвета. Толпа рядами по четыре ходит по дороге в форме фигуры у автобусной остановки. Тридцать уровней, от короткого к большим, жизней нет. Монеты, алмазы, магазин и пять бонусов: чайка, краска, подсказка, остановка и посадка по местам. Жанр bus jam, parking jam, сортировка по цвету.">
+<meta name="claude:search" content="Браузерная головоломка: машины выезжают с забитой стоянки по стрелкам, в том числе по диагонали, и забирают человечков своего цвета. Толпа рядами по четыре ходит по дороге в форме фигуры у автобусной остановки. Тридцать уровней, от короткого к большим, жизней нет. Монеты, алмазы, магазин, сезонный пропуск с заданиями и пять бонусов: чайка, краска, подсказка, остановка и посадка по местам. Жанр bus jam, parking jam, сортировка по цвету.">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Автобусы">
@@ -21,6 +21,7 @@
     <button id="wallet" type="button" aria-label="Магазин"><i data-icon="coin"></i><span data-coins></span><i data-icon="gem"></i><span data-gems></span></button>
   </div>
 </header>
+<button id="pass-open" type="button"><i data-icon="star"></i><b class="count" hidden></b></button>
 <output id="fps" hidden></output>
 <div id="finger" aria-hidden="true" hidden><svg viewBox="0 0 48 48" width="58" height="58"><path d="M17 5a4 4 0 0 1 8 0v15l10 2.500c4 1 6 3.500 5.500 7.500L39 39c-.6 4-3 7-7 7H22c-3 0-5-1-7-4L7 30c-2-3 1.500-6.500 5-4l5 4z" fill="#fff" stroke="#27304a" stroke-width="2.500" stroke-linejoin="round"/></svg></div>
 <div id="hint" role="status"></div>
@@ -37,14 +38,23 @@
 <button type="button" class="warm" id="restart">Начать заново</button>
 <div class="pair"><button type="button" id="open-levels">Уровни</button><button type="button" id="open-shop">Магазин</button></div>
 <div class="pair"><button type="button" id="open-gift">Подарок дня</button><button id="sound" type="button" aria-pressed="true"></button></div>
+<button type="button" id="open-pass">Battle Pass</button>
 <button type="button" class="quiet" id="open-hello">Сменить игрока</button></dialog>
 
-<dialog id="won"><div class="burst"><i data-icon="cup"></i></div><h2>Уровень пройден!</h2><p id="won-text"></p><div id="won-prize" class="prize"></div><button id="next" type="button" class="main">Дальше</button><button type="button" data-restart>Сыграть ещё раз</button></dialog>
+<dialog id="won"><div class="burst"><i data-icon="cup"></i></div><h2>Уровень пройден!</h2><p id="won-text"></p><div id="won-prize" class="prize"></div><div id="won-pass"></div><button id="next" type="button" class="main">Дальше</button><button type="button" data-restart>Сыграть ещё раз</button></dialog>
 <dialog id="stuck"><h2>Тупик</h2><p>Все остановки заняты, и никто не может сесть. Вернуть ход можно бесплатно.</p><button type="button" class="main" data-back>Вернуться к удачному ходу</button><div id="rescue"></div><button type="button" data-restart>Начать заново</button></dialog>
 <dialog id="again"><h2>Начать заново?</h2><p>Ходы и бонусы, потраченные на этом уровне, пропадут.</p><button type="button" class="warm" data-restart>Начать заново</button><button type="button" data-close>Играть дальше</button></dialog>
 <dialog id="levels"><h2>Уровни</h2><div id="level-list"></div><label><input id="show-fps" type="checkbox"> Показывать кадры в секунду</label><p id="about"></p><p id="slow-device" hidden>Сейчас устройство само даёт игре только 30 кадров в секунду. Чаще всего так работает режим энергосбережения: выключите его и откройте уровень заново.</p><button type="button" class="main" data-close>Закрыть</button></dialog>
 <dialog id="shop"><h2>Магазин</h2><p class="money"><i data-icon="coin"></i><b data-coins></b><i data-icon="gem"></i><b data-gems></b></p><p id="shop-note" role="status"></p><div id="goods"></div><button type="button" class="main" data-close>Закрыть</button></dialog>
 <dialog id="gift"><h2>Подарок дня</h2><p id="gift-text"></p><div id="days"></div><button type="button" class="main" id="gift-take">Забрать</button></dialog>
+<dialog id="pass"><h2>Battle Pass</h2><p id="pass-season"></p>
+<div class="meter big" id="pass-meter"></div>
+<h3>Задания на сегодня</h3><div id="tasks"></div>
+<div id="outfits"></div>
+<div id="gold-offer"><i data-icon="crown"></i><div><b>Золотая дорожка</b><small>Второй подарок на каждой ступени и короны в конце</small></div><button type="button" id="gold-buy"></button></div><p id="pass-note" role="status"></p>
+<div class="track-head"><span>Бесплатно</span><i></i><span>Золотая</span></div><ol id="track"></ol>
+<div class="foot"><button type="button" class="warm" id="pass-claim"></button><button type="button" class="main" data-close>Закрыть</button></div></dialog>
+<dialog id="got"><h2>Награды!</h2><div id="got-list" class="prize"></div><p id="got-text"></p><button type="button" class="main" data-close>Отлично</button></dialog>
 <dialog id="fresh"><h2 id="fresh-title"></h2><div id="fresh-list"></div><button type="button" class="main" data-close>Забрать</button></dialog>
 <script type="module" src="/src/main.ts"></script>
 </body>

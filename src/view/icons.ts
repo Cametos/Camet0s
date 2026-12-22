@@ -1,6 +1,7 @@
 import type { BonusId } from '../core/bonus';
+import type { Outfit } from '../pass';
 
-export type IconName = BonusId | 'coin' | 'gem' | 'gift' | 'cup';
+export type IconName = BonusId | Outfit | 'star' | 'lock' | 'coin' | 'gem' | 'gift' | 'cup';
 
 /** Значки нарисованы для игры и двигаются средствами CSS (см. style.css, классы i-*) */
 const ART: Record<IconName, string> = {
@@ -12,6 +13,10 @@ const ART: Record<IconName, string> = {
   sort: '<rect x="14" y="8" width="33" height="24" rx="6" fill="#ffb400"/><rect x="14" y="8" width="33" height="20" rx="6" fill="#ffcf3f"/><path d="M19 13h7v8h-7zM29 13h6v8h-6zM38 13h6v8h-6z" fill="#3d4460"/><circle cx="22" cy="33" r="4.500" fill="#27304a"/><circle cx="40" cy="33" r="4.500" fill="#27304a"/><g class="i-hop a"><circle cx="6" cy="31" r="4" fill="#ee2b35"/><path d="M1.500 44c0-5 2-8.500 4.500-8.500s4.500 3.500 4.500 8.500z" fill="#ee2b35"/></g><g class="i-hop b"><circle cx="15" cy="34" r="4" fill="#2467ee"/><path d="M10.500 47c0-5 2-8.500 4.500-8.500s4.500 3.500 4.500 8.500z" fill="#2467ee"/></g>',
   paint: '<g class="i-roll"><path d="M38 13h5v12H25v6" fill="none" stroke="#8b93ab" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"/><rect x="21.500" y="30" width="7" height="16" rx="3.500" fill="#2467ee"/><g transform="translate(5 5)"><path d="M5 0h2v16H5a5 5 0 0 1-5-5V5a5 5 0 0 1 5-5z" fill="#ee2b35"/><path d="M7 0h6.500v16H7z" fill="#ff9a1f"/><path d="M13.500 0H20v16h-6.500z" fill="#ffd21f"/><path d="M20 0h6.500v16H20z" fill="#2ecb7f"/><path d="M26.500 0H29a5 5 0 0 1 5 5v6a5 5 0 0 1-5 5h-2.500z" fill="#8a35e0"/><path d="M4 3.500h26" stroke="#fff" stroke-opacity=".5" stroke-width="2.500" stroke-linecap="round"/></g></g>',
   gift: '<rect x="7" y="20" width="34" height="25" rx="5" fill="#ee2b35"/><path d="M20 20h8v25h-8z" fill="#ffd21f"/><g class="i-lid"><rect x="4" y="13" width="40" height="10" rx="4" fill="#ff4d57"/><path d="M20 13h8v10h-8z" fill="#ffe06b"/><path d="M24 13C14 13 11 3 17 3c4 0 7 6 7 10zM24 13c10 0 13-10 7-10-4 0-7 6-7 10z" fill="none" stroke="#ffd21f" stroke-width="3.500" stroke-linejoin="round"/></g>',
+  star: '<path d="M24 3l6.300 13.200 14.200 1.900-10.400 10 2.600 14.300L24 35.500l-12.700 6.900 2.600-14.300-10.400-10 14.200-1.900z" fill="#ffc928" stroke="#e89a00" stroke-width="3" stroke-linejoin="round"/><path d="M24 9l-4 9.500-9.500 1.500" fill="none" stroke="#fff3c0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path class="i-twinkle" d="M39 2l1.700 4L45 7.700l-4.300 1.700L39 14l-1.700-4.600L33 7.700 37.300 6z" fill="#fff"/>',
+  lock: '<path d="M15 23v-7a9 9 0 0 1 18 0v7" fill="none" stroke="#8b93ab" stroke-width="5"/><rect x="9" y="21" width="30" height="23" rx="6" fill="#ffc928"/><circle cx="24" cy="31" r="3.500" fill="#6b4c00"/><path d="M22.300 32h3.400v6h-3.400z" fill="#6b4c00"/>',
+  cap: '<path d="M9 34C10 17 20 6 34 7c6 .5 9 6 9 14l-6-5c1 7 1.500 12 2 18z" fill="#e3202c"/><path d="M15 28c2-8 7-14 14-15" stroke="#ff7a80" stroke-width="3" stroke-linecap="round" fill="none"/><rect x="5" y="31" width="38" height="11" rx="5.500" fill="#fff" stroke="#c3ccde" stroke-width="1.500"/><circle class="i-beat" cx="42" cy="23" r="5" fill="#fff" stroke="#c3ccde" stroke-width="1.500"/>',
+  crown: '<path d="M6 39L3 14l11 9L24 6l10 17 11-9-3 25z" fill="#ffc928" stroke="#e89a00" stroke-width="2.500" stroke-linejoin="round"/><path d="M7 38h34v5H7z" fill="#e89a00"/><circle cx="24" cy="29" r="4" fill="#ee2b35"/><circle cx="13" cy="31" r="2.600" fill="#2aa7f5"/><circle cx="35" cy="31" r="2.600" fill="#2aa7f5"/><path class="i-twinkle" d="M37 3l1.700 4L43 8.700l-4.300 1.700L37 15l-1.700-4.600L31 8.700 35.300 7z" fill="#fff"/>',
   cup: '<path d="M12 9H4c0 9 4 13 10 14M36 9h8c0 9-4 13-10 14" fill="none" stroke="#f0a500" stroke-width="4" stroke-linecap="round"/><path d="M11 4h26v14c0 9-6 14-13 14s-13-5-13-14z" fill="#ffc928"/><path d="M16 8v9c0 4 1.500 7 4 9" stroke="#fff3c0" stroke-width="3.500" stroke-linecap="round" fill="none"/><path d="M21 31h6v7h-6z" fill="#e89a00"/><rect x="13" y="37" width="22" height="8" rx="3" fill="#8a5a2b"/><path class="i-twinkle" d="M38 1l1.700 4L44 6.700l-4.300 1.700L38 13l-1.700-4.600L32 6.700 36.300 5z" fill="#fff"/>',
 };
 
@@ -24,3 +29,5 @@ export const BONUS_TEXT: Record<BonusId, { name: string; about: string }> = {
   sort: { name: 'По местам', about: 'Люди из очереди сразу сядут в стоящие машины' },
   paint: { name: 'Краска', about: 'Перекрасит машины на парковке, чтобы ходов стало больше' },
 };
+
+export const OUTFIT_TEXT: Record<Outfit, string> = { cap: 'Колпаки', crown: 'Короны' };
