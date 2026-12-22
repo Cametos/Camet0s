@@ -28,6 +28,8 @@ export class Pace {
   /** Вызывается при открытии уровня: короткая пауза в рисовании там не видна */
   restart() { this.probe = []; this.frames = 0; this.slow = 0; this.wait = 2; }
 
+  get measured() { return this.probe.length === PROBE; }
+
   /** true, если этот кадр надо рисовать */
   tick(time: number): boolean {
     if (this.probe.length < PROBE) {

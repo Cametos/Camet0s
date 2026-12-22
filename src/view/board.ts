@@ -12,8 +12,8 @@ import { Scenery } from './scenery';
 import type { SoundName } from './sound';
 import { themeOf } from './theme';
 
-/** До остановки около 0,6 секунды, даже из дальнего ряда */
-const SPEED = 40, LONGEST = 0.6, SHORTEST = 0.3, SHOULDER = 0.35, JOIN = 0.45, STAGGER = 0.07;
+/** До остановки не дольше секунды, даже из дальнего ряда */
+const SPEED = 24, LONGEST = 1, SHORTEST = 0.6, SHOULDER = 0.35, JOIN = 0.45, STAGGER = 0.07;
 
 interface Drive { bus: Bus; into: Track; out: Track; puffAt: number; stopped: boolean; cheered: boolean }
 interface Bump { car: number; other: number; distance: number; at: number; hitAt: number; hit: boolean }
@@ -23,6 +23,8 @@ export type TapResult = 'sent' | 'blocked' | 'full' | 'none';
 /** Число под машиной: скольких людей ей ещё не хватает */
 export interface Label { key: string; missing: number; color: number; x: number; z: number }
 const ease = (t: number) => t * t * (3 - 2 * t);
+/** Трогается с места без рывка, тормозит дольше, чем разгоняется */
+const glide = (t: number) => ease(1 - (1 - t) ** 1.35);
 
 /** Показывает живую партию: толпу, машины и эффекты. Исход считают правила и Sim. */
 export class Board {
@@ -166,7 +168,7 @@ export class Board {
     if (t >= bus.leaveAt) {
       if (!d.cheered) { d.cheered = true; const s = this.layout.stops[bus.stop]; this.effects.cheer(s.x, s.y); this.onSound('full'); this.onSound('start', v.kind / 4); }
       // Мягкий разгон, затем ровная скорость
-      const go = t - bus.leaveAt, way = 0.01 + (go < 0.6 ? 20 * go * go : 7.2 + 24 * (go - 0.6));
+      const go = t - bus.leaveAt, way = 0.01 + (go < 1 ? 8.5 * go ** 2.2 : 8.5 + 18.7 * (go - 1));
       if (way > d.out.length - 0.5) { this.fleet.hide(i); this.drives.delete(i); return; }
       const p = d.out.pose(way);
       this.fleet.place(i, p.x, p.y, p.angle, scale);
@@ -174,15 +176,15 @@ export class Board {
     } else if (t < bus.arriveAt) {
       const f = Math.max(0, (t - bus.sentAt) / (bus.arriveAt - bus.sentAt));
       // Плавный разгон и плавная остановка; на старте кузов слегка приседает
-      const p = d.into.pose((f * 0.2 + ease(f) * 0.8) * d.into.length), go = (t - bus.sentAt) / 0.18;
+      const p = d.into.pose(glide(f) * d.into.length), go = (t - bus.sentAt) / 0.35;
       if (f < 0.02) p.angle = angleOf(v.dir);
-      this.fleet.place(i, p.x, p.y, p.angle, scale, go < 1 ? 1 - 0.06 * Math.sin(go * Math.PI) : 1);
+      this.fleet.place(i, p.x, p.y, p.angle, scale, go < 1 ? 1 - 0.035 * Math.sin(go * Math.PI) : 1);
       if (f < 0.93) trail(p);
     } else {
       if (!d.stopped) { d.stopped = true; this.onSound('stop'); }
       const s = this.layout.stops[bus.stop], b = this.sim.time - bus.lastBoard - RUN * 0.9;
       // После остановки кузов мягко качается и затихает, на каждый севший ряд чуть приседает
-      const rest = t - bus.arriveAt, sway = rest < 0.7 ? Math.sin(rest * 15) * 0.05 * (1 - rest / 0.7) ** 2 : 0;
+      const rest = t - bus.arriveAt, sway = rest < 0.7 ? Math.sin(rest * 11) * 0.025 * (1 - rest / 0.7) ** 2 : 0;
       this.fleet.place(i, s.x, s.y, -Math.PI / 2, scale, 1 - sway + (b > 0 && b < 0.3 ? 0.05 * Math.sin((b / 0.3) * Math.PI) : 0));
     }
   }

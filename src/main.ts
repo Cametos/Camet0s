@@ -8,6 +8,7 @@ import { Board } from './view/board';
 import { COLORS, darkText } from './view/models';
 import { Pace } from './view/pace';
 import { Sound } from './view/sound';
+import { Ticker } from './view/ticker';
 import { themeOf } from './view/theme';
 
 const levels = data as unknown as Level[];
@@ -21,7 +22,7 @@ try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } cat
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* хранилище недоступно */ } };
 
 /** Видна в меню уровней: по ней понятно, не открыта ли старая копия */
-const VERSION = 9;
+const VERSION = 10;
 
 const canvas = $<HTMLCanvasElement>('scene');
 // На телефонах аппаратное сглаживание почти бесплатно. Встроенной графике компьютера оно стоит
@@ -257,7 +258,6 @@ function drawLabels() {
 
 let last = performance.now();
 function frame(time: number) {
-  requestAnimationFrame(frame);
   const dt = Math.max(0, (time - last) / 1000);
   last = time;
   const draw = pace.tick(time);
@@ -270,6 +270,8 @@ function frame(time: number) {
     drawLabels();
   }
   if (!shown && board.status !== 'play' && board.settled) showEnd();
+  // Телефон отдаёт 30: пробуем второй источник кадров и меряем предел заново
+  if (PHONE && pace.measured && pace.limit <= 40 && ticker.boost()) pace.restart();
   if (pace.fps) {
     setText($('fps'), `${Math.round(pace.fps)} из ${Math.round(pace.limit)} к/с`);
     $('slow-device').hidden = pace.limit > 40;
@@ -285,7 +287,7 @@ addEventListener('resize', () => {
   pace.apply();
 });
 openLevel(Math.min(Math.max(1, saved.level), levels.length), saved.taps);
-requestAnimationFrame(frame);
+const ticker = new Ticker(frame);
 
 // Для автотестов: состояние партии и место машины на экране
 Object.assign(window, {
