@@ -13,7 +13,7 @@ import type { SoundName } from './sound';
 import { themeOf } from './theme';
 
 /** До остановки около 0,6 секунды, даже из дальнего ряда */
-const SPEED = 40, LONGEST = 0.6, SHORTEST = 0.3, SHOULDER = 0.34, JOIN = 0.45, STAGGER = 0.07;
+const SPEED = 40, LONGEST = 0.6, SHORTEST = 0.3, SHOULDER = 0.35, JOIN = 0.45, STAGGER = 0.07;
 
 interface Drive { bus: Bus; into: Track; out: Track; puffAt: number; stopped: boolean; cheered: boolean }
 interface Bump { car: number; other: number; distance: number; at: number; hitAt: number; hit: boolean }
@@ -140,7 +140,7 @@ export class Board {
   /** `speed` ускоряет только людей: машины, столкновения и эффекты идут в обычном темпе */
   update(real: number, speed = 1) {
     const dt = real * speed;
-    this.walk += real * Math.min(speed, 1.7);
+    this.walk += real * Math.min(speed, 1.25);
     const steps = Math.ceil(dt * 30 - 1e-6);
     for (let k = 0; k < steps; k++) for (const e of this.sim.step(dt / steps, real / steps)) {
       if (e.type === 'join') this.lag[e.road] += 1;
@@ -174,14 +174,16 @@ export class Board {
     } else if (t < bus.arriveAt) {
       const f = Math.max(0, (t - bus.sentAt) / (bus.arriveAt - bus.sentAt));
       // Плавный разгон и плавная остановка; на старте кузов слегка приседает
-      const p = d.into.pose((f * 0.55 + ease(f) * 0.45) * d.into.length), go = (t - bus.sentAt) / 0.18;
+      const p = d.into.pose((f * 0.2 + ease(f) * 0.8) * d.into.length), go = (t - bus.sentAt) / 0.18;
       if (f < 0.02) p.angle = angleOf(v.dir);
-      this.fleet.place(i, p.x, p.y, p.angle, scale, go < 1 ? 1 - 0.1 * Math.sin(go * Math.PI) : 1);
+      this.fleet.place(i, p.x, p.y, p.angle, scale, go < 1 ? 1 - 0.06 * Math.sin(go * Math.PI) : 1);
       if (f < 0.93) trail(p);
     } else {
       if (!d.stopped) { d.stopped = true; this.onSound('stop'); }
       const s = this.layout.stops[bus.stop], b = this.sim.time - bus.lastBoard - RUN * 0.9;
-      this.fleet.place(i, s.x, s.y, -Math.PI / 2, scale, b > 0 && b < 0.3 ? 1 + 0.07 * Math.sin((b / 0.3) * Math.PI) : 1);
+      // После остановки кузов мягко качается и затихает, на каждый севший ряд чуть приседает
+      const rest = t - bus.arriveAt, sway = rest < 0.7 ? Math.sin(rest * 15) * 0.05 * (1 - rest / 0.7) ** 2 : 0;
+      this.fleet.place(i, s.x, s.y, -Math.PI / 2, scale, 1 - sway + (b > 0 && b < 0.3 ? 0.05 * Math.sin((b / 0.3) * Math.PI) : 0));
     }
   }
 
@@ -198,8 +200,8 @@ export class Board {
         this.effects.crash(p.x + Math.cos(a) * nose, p.y + Math.sin(a) * nose, a);
       }
       const back = Math.min(1, Math.max(0, (after - 0.03) / (0.24 + b.distance * 0.04)));
-      this.home(b.car, b.distance * (1 - back) ** 2 * (1 + 2 * back), Math.sin(after * 60) * 0.03 * Math.max(0, 1 - after / 0.16));
-      const shake = Math.max(0, 1 - after / 0.25) * 0.08 * Math.sin(after * 38);
+      this.home(b.car, b.distance * (1 - back) ** 2 * (1 + 2 * back), Math.sin(after * 40) * 0.02 * Math.max(0, 1 - after / 0.16));
+      const shake = Math.max(0, 1 - after / 0.25) * 0.07 * Math.sin(after * 26);
       if (this.state.inLot[b.other]) {
         const d = a - angleOf(w.dir);
         this.home(b.other, Math.cos(d) * shake, Math.sin(d) * shake);
@@ -267,7 +269,7 @@ export class Board {
         const k = Math.max(0, f), x = r.from.x + nx * o, z = r.from.y + nz * o, tz = to.y - 0.9;
         // Сначала выходят по зебре вниз, затем сворачивают к своей машине
         const side = ease(k), turn = Math.atan2(tz - z, (to.x - x) * 6 * k * (1 - k));
-        crowd.add(x + (to.x - x) * side, z + (tz - z) * k, Math.max(0, k - 0.75) * 2, turn, walk * 15 + j, 1, 0, 1 - 0.5 * ease(Math.max(0, k - 0.7) / 0.3), r.color);
+        crowd.add(x + (to.x - x) * side, z + (tz - z) * k, Math.sin(Math.min(1, k * 1.15) * Math.PI) * 0.1 + Math.max(0, k - 0.75) * 1.6, turn, walk * 13 + j, 1, 0, 1 - 0.5 * ease(Math.max(0, k - 0.7) / 0.3), r.color);
       }
     }
     crowd.end();

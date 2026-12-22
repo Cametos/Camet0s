@@ -17,14 +17,14 @@ function part(g: THREE.BufferGeometry, shade: (y: number) => number, swing = 0, 
   return g;
 }
 
-/** Человечек смотрит вдоль +x: тело каплей, крупная голова, короткие руки и ноги. Их сотни, поэтому граней мало. */
+/** Человечек смотрит вдоль +x: круглая голова плавно садится на тело каплей, руки и ноги короткие и пухлые */
 function person(): THREE.BufferGeometry {
-  const body = (y: number) => 0.66 + 0.34 * Math.min(1, Math.max(0, y / 0.42));
-  const drop = [[0.1, 0.11], [0.148, 0.2], [0.135, 0.31], [0.055, 0.45]].map(([x, y]) => new THREE.Vector2(x, y));
-  const parts = [part(new THREE.LatheGeometry(drop, 7), body), part(new THREE.SphereGeometry(0.158, 9, 6).translate(0.01, 0.56, 0), () => 1)];
+  const body = (y: number) => 0.8 + 0.2 * Math.min(1, Math.max(0, y / 0.42));
+  const drop = [[0, 0.1], [0.085, 0.108], [0.155, 0.17], [0.165, 0.28], [0.125, 0.39], [0.08, 0.46]].map(([x, y]) => new THREE.Vector2(x, y));
+  const parts = [part(new THREE.LatheGeometry(drop, 8), body), part(new THREE.SphereGeometry(0.178, 10, 7).translate(0.008, 0.575, 0), () => 1)];
   for (const side of [-1, 1]) {
-    parts.push(part(new THREE.CylinderGeometry(0.045, 0.055, 0.18, 5, 1, true).translate(0.01, 0.09, side * 0.068), body, side * 0.85, 0.24));
-    parts.push(part(new THREE.CylinderGeometry(0.034, 0.042, 0.17, 5, 1, true).rotateX(-side * 0.42).translate(0.01, 0.29, side * 0.155), () => 0.88, -side * 0.6, 0.4));
+    parts.push(part(new THREE.CapsuleGeometry(0.06, 0.05, 1, 6).translate(0.012, 0.085, side * 0.075), body, side * 0.7, 0.24));
+    parts.push(part(new THREE.CapsuleGeometry(0.046, 0.075, 1, 5).rotateX(-side * 0.38).translate(0.015, 0.29, side * 0.168), () => 0.93, -side * 0.45, 0.4));
   }
   return mergeGeometries(parts);
 }
@@ -56,7 +56,7 @@ export class Crowd {
     this.array = this.mesh.instanceMatrix.array as Float32Array;
     this.shadow = shadowMesh(max, 1);
     this.shade = this.shadow.instanceMatrix.array as Float32Array;
-    for (let i = 0; i < max; i++) this.shade.set([0.42, 0, 0.18, 0, 0, 1, 0, 0, -0.08, 0, 0.26, 0, 0, 0.03, 0, 1], i * 16);
+    for (let i = 0; i < max; i++) this.shade.set([0.46, 0, 0.18, 0, 0, 1, 0, 0, -0.08, 0, 0.31, 0, 0, 0.03, 0, 1], i * 16);
   }
 
   begin() { this.n = 0; }
@@ -71,7 +71,7 @@ export class Crowd {
     a[k + 12] = x; a[k + 13] = y; a[k + 14] = z; a[k + 15] = 1;
     this.shade[k + 12] = x + SHADOW.x * 0.36;
     this.shade[k + 14] = z + SHADOW.z * 0.36;
-    this.motion.setXY(this.n, Math.sin(phase) * stride, stride * Math.abs(Math.cos(phase)) * 0.06 + (1 - stride) * Math.sin(breath) * 0.035);
+    this.motion.setXY(this.n, Math.sin(phase) * stride, stride * Math.abs(Math.cos(phase)) * 0.04 + (1 - stride) * Math.sin(breath) * 0.035);
     this.mesh.setColorAt(this.n++, this.tint[color]);
   }
 

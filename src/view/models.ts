@@ -13,7 +13,7 @@ function profile(points: [number, number][], width: number, bevel: number, taper
   points.forEach(([x, y], i) => {
     const [px, py] = points[(i + points.length - 1) % points.length], [nx, ny] = points[(i + 1) % points.length];
     const cut = (ax: number, ay: number) => {
-      const d = Math.hypot(ax - x, ay - y), k = Math.min(0.13, d * 0.42) / d;
+      const d = Math.hypot(ax - x, ay - y), k = Math.min(0.2, d * 0.46) / d;
       return [x + (ax - x) * k, y + (ay - y) * k] as const;
     };
     const a = cut(px, py), b = cut(nx, ny);
@@ -21,8 +21,8 @@ function profile(points: [number, number][], width: number, bevel: number, taper
     s.quadraticCurveTo(x, y, ...b);
   });
   s.closePath();
-  const depth = width - 2 * bevel;
-  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.6, bevelOffset: -bevel * 0.6, bevelSegments: 1, curveSegments: 2 });
+  const soft = bevel * 1.5, depth = width - 2 * soft;
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: soft, bevelSize: soft * 0.7, bevelOffset: -soft * 0.7, bevelSegments: 2, curveSegments: 3 });
   g.translate(0, 0, -depth / 2);
   if (taper) {
     const p = g.attributes.position, ys = points.map((q) => q[1]), lo = Math.min(...ys), hi = Math.max(...ys);
@@ -32,12 +32,12 @@ function profile(points: [number, number][], width: number, bevel: number, taper
 }
 
 const wheel = (x: number, z: number, r: number) =>
-  new THREE.CylinderGeometry(r, r, 0.17, 9).rotateX(Math.PI / 2).translate(x, r, z).toNonIndexed().deleteAttribute('uv');
+  new THREE.CylinderGeometry(r, r, 0.17, 14).rotateX(Math.PI / 2).translate(x, r, z).toNonIndexed().deleteAttribute('uv');
 const block = (x: number, y: number, z: number, l: number, h: number, w: number) =>
   new THREE.BoxGeometry(l, h, w).translate(x, y, z).toNonIndexed().deleteAttribute('uv');
 
 function arrow(x: number, y: number, length: number): THREE.BufferGeometry {
-  const s = new THREE.Shape(), a = length / 2, w = 0.085, h = 0.25, n = 0.29;
+  const s = new THREE.Shape(), a = length / 2, w = Math.min(0.085, length * 0.11), h = Math.min(0.25, length * 0.33), n = Math.min(0.29, length * 0.42);
   s.moveTo(-a, -w); s.lineTo(a - n, -w); s.lineTo(a - n, -h); s.lineTo(a, 0); s.lineTo(a - n, h); s.lineTo(a - n, w); s.lineTo(-a, w); s.closePath();
   return new THREE.ShapeGeometry(s).toNonIndexed().rotateX(-Math.PI / 2).translate(x, y, 0).deleteAttribute('uv');
 }
@@ -54,7 +54,7 @@ function model(kind: Kind) {
     paint.push(profile([[-L, 0.14], [L, 0.14], [L, 0.4], [L * 0.55, 0.54], [-L * 0.8, 0.56], [-L, 0.42]], W, 0.1));
     dark.push(profile([[-L * 0.82, 0.5], [L * 0.5, 0.5], [L * 0.16, 0.82], [-L * 0.55, 0.82]], W * 0.9, 0.08, 0.2));
     paint.push(profile([[-L * 0.62, 0.78], [L * 0.2, 0.78], [L * 0.12, 0.89], [-L * 0.52, 0.89]], W * 0.76, 0.05));
-    light.push(arrow(-L * 0.2, 0.9, 0.62));
+    light.push(arrow(-L * 0.2, 0.9, 0.52));
   } else if (kind === 1) {
     // Минивэн: короткий нос, длинная крыша
     paint.push(profile([[-L, 0.14], [L, 0.14], [L, 0.44], [L * 0.72, 0.6], [-L, 0.62]], W, 0.1));
@@ -104,6 +104,8 @@ function model(kind: Kind) {
 }
 
 const models = KINDS.map(model);
+/** Из скольких следов складывается тень */
+const TRACE = 6;
 /** Высота крыши, от неё зависит длина тени */
 const HEIGHT = [1.12, 1.3, 1.23, 1.46, 1.6];
 
@@ -130,8 +132,8 @@ export class Fleet {
     for (const kind of KINDS) {
       if (!count[kind]) continue;
       const materials = [
-        new THREE.MeshPhongMaterial({ shininess: 70, specular: '#555555' }),
-        new THREE.MeshPhongMaterial({ color: '#262a44', shininess: 120, specular: '#8890b8' }),
+        new THREE.MeshPhongMaterial({ shininess: 28, specular: '#3a3a3a' }),
+        new THREE.MeshPhongMaterial({ color: '#363d5e', shininess: 50, specular: '#59618a' }),
         new THREE.MeshBasicMaterial({ color: '#ffffff' }),
       ];
       const list = models[kind].map((g, i) => {
@@ -142,7 +144,7 @@ export class Fleet {
       });
       this.meshes.set(kind, list);
     }
-    this.shadow = shadowMesh(vehicles.length * 3, 0.3);
+    this.shadow = shadowMesh(vehicles.length * TRACE, 0.6);
     this.group.add(this.shadow);
     vehicles.forEach((_, i) => this.paint(i, 0));
   }
@@ -152,12 +154,12 @@ export class Fleet {
     this.q.setFromAxisAngle(this.up, -angle);
     this.m.compose(this.p.set(x, 0, z), this.q, this.s.set(scale, scale * squash, scale));
     for (const mesh of this.meshes.get(kind)!) { mesh.setMatrixAt(n, this.m); mesh.instanceMatrix.needsUpdate = true; }
-    // Три следа от колёс до крыши складываются в одну вытянутую тень
+    // Несколько следов от колёс до крыши складываются в одну вытянутую тень
     const long = LENGTH[kind] * 0.96 * scale, wide = 0.75 * scale;
-    for (let k = 0; k < 3; k++) {
-      const h = (k / 2) * HEIGHT[kind] * scale;
+    for (let k = 0; k < TRACE; k++) {
+      const h = (k / (TRACE - 1)) * HEIGHT[kind] * scale;
       this.m.compose(this.p.set(x + SHADOW.x * h, 0.03, z + SHADOW.z * h), this.q, this.s.set(long, 1, wide));
-      this.shadow.setMatrixAt(i * 3 + k, this.m);
+      this.shadow.setMatrixAt(i * TRACE + k, this.m);
     }
     this.shadow.instanceMatrix.needsUpdate = true;
   }

@@ -21,7 +21,7 @@ try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } cat
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* хранилище недоступно */ } };
 
 /** Видна в меню уровней: по ней понятно, не открыта ли старая копия */
-const VERSION = 8;
+const VERSION = 9;
 
 const canvas = $<HTMLCanvasElement>('scene');
 // На телефонах аппаратное сглаживание почти бесплатно. Встроенной графике компьютера оно стоит
@@ -34,8 +34,8 @@ scene.background = sky;
 
 const TILT = (32 * Math.PI) / 180, COS = Math.cos(TILT), SIN = Math.sin(TILT);
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 140);
-scene.add(new THREE.HemisphereLight('#ffffff', '#b9c4d6', 2.3));
-const sun = new THREE.DirectionalLight('#fff4dd', 2.1);
+scene.add(new THREE.HemisphereLight('#ffffff', '#d3dae8', 2.65));
+const sun = new THREE.DirectionalLight('#fff4dd', 1.7);
 sun.position.set(-9, 26, -6);
 scene.add(sun);
 let board: Board;

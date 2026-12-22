@@ -113,7 +113,7 @@ export class Track {
     return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
   }
   pose(d: number): Pose {
-    const a = this.point(d - 0.8), b = this.point(d + 0.8);
+    const a = this.point(d - 1.05), b = this.point(d + 1.05);
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, angle: Math.atan2(b.y - a.y, b.x - a.x) };
   }
 }
