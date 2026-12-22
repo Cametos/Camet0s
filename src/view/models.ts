@@ -89,6 +89,13 @@ function model(kind: Kind) {
     nose = 0.46;
   }
   for (const z of [-1, 1]) light.push(block(L - 0.01, nose - 0.04, z * W * 0.31, 0.07, 0.12, 0.2));
+  // Кузов чуть уже и выше, колёса остаются круглыми
+  const SLIM = 0.85, TALL = 1.34, BASE = 0.2;
+  const wheels = new Set(dark.slice(0, 4));
+  for (const g of [...paint, ...dark, ...light]) {
+    if (wheels.has(g)) g.scale(1, 1, SLIM);
+    else g.translate(0, -BASE, 0).scale(1, TALL, SLIM).translate(0, BASE, 0);
+  }
   return [paint, dark, light].map((parts) => {
     for (const g of parts) for (const name of Object.keys(g.attributes)) if (!['position', 'normal'].includes(name)) g.deleteAttribute(name);
     return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
@@ -96,6 +103,9 @@ function model(kind: Kind) {
 }
 
 const models = KINDS.map(model);
+
+/** Тёмный текст читается на светлых цветах, белый на остальных */
+export const darkText = (color: number) => ['#ffcb05', '#ff7fc8', '#17c9c4', '#a6e01e', '#ff7a12'].includes(COLORS[color]);
 
 /** Все машины одного вида рисуются тремя вызовами, сколько бы их ни было */
 export class Fleet {

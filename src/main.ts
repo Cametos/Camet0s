@@ -5,6 +5,9 @@ import { createGame, send, start } from './core/rules';
 import { solve } from './core/solver';
 import type { Level } from './core/types';
 import { Board } from './view/board';
+import { COLORS, darkText } from './view/models';
+import { Pace } from './view/pace';
+import { Sound } from './view/sound';
 import { themeOf } from './view/theme';
 
 const levels = data as unknown as Level[];
@@ -13,13 +16,12 @@ const all = (selector: string) => document.querySelectorAll<HTMLElement>(selecto
 
 // Сохранение: уровни длинные, поэтому запоминаются и сделанные ходы. Без хранилища игра работает так же.
 const KEY = 'bus-game-3';
-const saved: { level: number; done: number[]; taps: number[] } = { level: 1, done: [], taps: [] };
+const saved: { level: number; done: number[]; taps: number[]; sound: boolean } = { level: 1, done: [], taps: [], sound: true };
 try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* хранилище недоступно */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* хранилище недоступно */ } };
 
 const canvas = $<HTMLCanvasElement>('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene();
 const sky = new THREE.Color();
@@ -29,8 +31,6 @@ const TILT = (32 * Math.PI) / 180, COS = Math.cos(TILT), SIN = Math.sin(TILT);
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 140);
 scene.add(new THREE.HemisphereLight('#ffffff', '#b9c4d6', 2.3));
 const sun = new THREE.DirectionalLight('#fff4dd', 2.1);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.002;
 scene.add(sun, sun.target);
 const shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ color: '#1c2440', opacity: 0.26 }));
@@ -40,6 +40,7 @@ shade.receiveShadow = true;
 scene.add(shade);
 
 let board: Board;
+const sound = new Sound(saved.sound);
 let shown = false, solverTimer = 0, speed = 1;
 
 /** Приближение: зум и сдвиг в долях от полного вида */
@@ -70,6 +71,8 @@ function frameField() {
   shade.scale.set(f.w + 8, f.h + 8, 1);
 }
 
+const pace = new Pace(renderer, sun, () => { if (board) frameField(); });
+
 const isWide = () => innerWidth / Math.max(1, innerHeight - BAR) > 1.15;
 
 function openLevel(id: number, taps: number[] = []) {
@@ -80,6 +83,8 @@ function openLevel(id: number, taps: number[] = []) {
   }
   try { board = new Board(levels[id - 1], isWide(), taps); } catch { board = new Board(levels[id - 1], isWide()); }
   scene.add(board.scene);
+  board.onSound = (name, value) => sound.play(name, value);
+  pace.restart();
   sky.set(themeOf(board.level).grass);
   Object.assign(saved, { level: id, taps: board.taps });
   save();
@@ -165,6 +170,7 @@ canvas.addEventListener('pointermove', (e) => {
   f.x = e.clientX; f.y = e.clientY;
 });
 canvas.addEventListener('pointerup', (e) => {
+  sound.unlock();
   const f = fingers.get(e.pointerId);
   fingers.delete(e.pointerId);
   if (f && !f.moved) act(e.clientX, e.clientY);
@@ -190,6 +196,20 @@ all('[data-restart]').forEach((b) => b.addEventListener('click', () => openLevel
 all('[data-back]').forEach((b) => b.addEventListener('click', goBack));
 all('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog')!.close()));
 $('next').addEventListener('click', () => openLevel((board.level.id % levels.length) + 1));
+function showSound() {
+  $('sound').setAttribute('aria-pressed', String(sound.on));
+  $('sound').ariaLabel = sound.on ? 'Выключить звук' : 'Включить звук';
+}
+showSound();
+$('sound').addEventListener('click', () => {
+  sound.on = saved.sound = !sound.on;
+  save();
+  sound.unlock();
+  showSound();
+});
+document.addEventListener('visibilitychange', () => sound.pause(document.hidden));
+// Щелчок по любой кнопке тоже открывает звук; на айфоне касание внутри страницы ещё и снимает её замедление
+document.addEventListener('click', () => sound.unlock());
 $('fast').addEventListener('click', () => { speed = 3 - speed; $('fast').setAttribute('aria-pressed', String(speed === 2)); });
 $<HTMLInputElement>('show-fps').addEventListener('change', (e) => { $('fps').hidden = !(e.target as HTMLInputElement).checked; });
 
@@ -198,6 +218,7 @@ function showEnd() {
   $('dead-end').hidden = true;
   const won = board.status === 'won', { id } = board.level;
   if (won) {
+    sound.play('win');
     if (!saved.done.includes(id)) saved.done.push(id);
     saved.taps = [];
     save();
@@ -220,8 +241,9 @@ function drawLabels() {
     let el = tags.get(l.key);
     if (!el) { el = document.createElement('div'); tags.set(l.key, el); $('labels').append(el); }
     live.add(l.key);
-    el.style.setProperty('--full', `${l.full * 100}%`);
-    el.style.setProperty('--color', l.color);
+    setText(el, String(l.missing));
+    el.style.background = COLORS[l.color];
+    el.style.color = darkText(l.color) ? '#27304a' : '#ffffff';
     const p = toScreen(l.x, 0, l.z);
     el.hidden = false;
     el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
@@ -230,35 +252,21 @@ function drawLabels() {
   setText($('level-name'), `Уровень ${board.level.id}`);
 }
 
-// Если кадров мало, один раз снижаем чёткость. Не помогло, значит дело не в ней: возвращаем.
-let slow = 0, trial = 0, before = 0;
-function tune(fps: number) {
-  if (document.hidden || trial > 3 || devicePixelRatio <= 1) return;
-  if (!trial) {
-    slow = fps < 45 ? slow + 1 : 0;
-    if (slow < 4) return;
-    before = fps;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * 0.7);
-  } else if (trial === 3 && fps < before * 1.2) renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  trial++;
-}
-
-let last = performance.now(), frames = 0, since = last;
+let last = performance.now();
 function frame(time: number) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.1, Math.max(0, (time - last) / 1000));
+  const dt = Math.max(0, (time - last) / 1000);
   last = time;
-  board.update(dt * speed);
-  renderer.render(scene, camera);
-  drawLabels();
+  const draw = pace.tick(time);
+  if (draw) {
+    board.update(pace.smooth(dt) * speed);
+    renderer.render(scene, camera);
+    drawLabels();
+  }
   if (!shown && board.status !== 'play' && board.settled) showEnd();
-  frames++;
-  if (time - since > 1000) {
-    const fps = (frames * 1000) / (time - since);
-    setText($('fps'), `${Math.round(fps)} к/с`);
-    tune(fps);
-    frames = 0;
-    since = time;
+  if (pace.fps) {
+    setText($('fps'), `${Math.round(pace.fps)} из ${Math.round(pace.limit)} к/с`);
+    $('slow-device').hidden = pace.limit > 40;
   }
 }
 
@@ -274,6 +282,7 @@ Object.assign(window, {
   busGame: {
     get board() { return board; },
     open: openLevel,
+    pace, sound,
     stats: () => ({ ...renderer.info.render }),
     screenOf(i: number) { const p = board.position(i); return toScreen(p.x, 0.3, p.y); },
   },

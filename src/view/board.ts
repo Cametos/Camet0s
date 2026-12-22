@@ -9,17 +9,18 @@ import { driveIn, driveOut, figurePoint, layoutOf, Track, type Layout, type Pose
 import { COLORS, Fleet } from './models';
 import { Crowd } from './people';
 import { Scenery } from './scenery';
+import type { SoundName } from './sound';
 import { themeOf } from './theme';
 
-const SPEED = 10.5, SHOULDER = 0.34, JOIN = 0.45, STAGGER = 0.07;
+const SPEED = 9.5, SHOULDER = 0.34, JOIN = 0.45, STAGGER = 0.07;
 
-interface Drive { bus: Bus; into: Track; out: Track; puffAt: number; cheered: boolean }
+interface Drive { bus: Bus; into: Track; out: Track; puffAt: number; stopped: boolean; cheered: boolean }
 interface Bump { car: number; other: number; distance: number; at: number; hitAt: number; hit: boolean }
-interface Runner { from: Pose; bus: Bus; color: number; at: number }
+interface Runner { from: Pose; bus: Bus; color: number; at: number; seated: number }
 
 export type TapResult = 'sent' | 'blocked' | 'full' | 'none';
-/** Полоска под машиной: какая доля мест уже занята */
-export interface Label { key: string; full: number; color: string; x: number; z: number }
+/** Число под машиной: скольких людей ей ещё не хватает */
+export interface Label { key: string; missing: number; color: number; x: number; z: number }
 const ease = (t: number) => t * t * (3 - 2 * t);
 
 /** Показывает живую партию: толпу, машины и эффекты. Исход считают правила и Sim. */
@@ -29,6 +30,8 @@ export class Board {
   readonly layout: Layout;
   readonly sim: Sim;
   state: State;
+  /** Сообщает, что пора прозвучать. По умолчанию тихо. */
+  onSound: (name: SoundName, value?: number) => void = () => {};
   private drives = new Map<number, Drive>();
   private bumps: Bump[] = [];
   private runners: Runner[] = [];
@@ -93,18 +96,21 @@ export class Board {
     if (!canLeave(this.game, this.state, i)) {
       if (this.bumps.some((b) => b.car === i)) return 'blocked';
       const { distance, other } = collision(this.level.vehicles, i, activeBlockers(this.game, this.state, i));
-      const d = Math.max(distance, 0.05) * this.layout.lot.scale, at = this.sim.time;
+      // Кузов уже, чем его место на парковке, поэтому до чужого борта ехать чуть дальше
+      const side = Math.abs(Math.sin(angleOf(this.level.vehicles[i].dir) - angleOf(this.level.vehicles[other].dir)));
+      const d = Math.max(distance + side * 0.12, 0.05) * this.layout.lot.scale, at = this.sim.time;
       this.bumps.push({ car: i, other, distance: d, at, hitAt: at + 0.14 + d / 8.5, hit: false });
       return 'blocked';
     }
     const stops = this.sim.freeStops();
-    if (!stops.length) { this.flash.set(i, this.sim.time); return 'full'; }
+    if (!stops.length) { this.flash.set(i, this.sim.time); this.onSound('busy'); return 'full'; }
     this.state = send(this.game, this.state, i);
     this.taps.push(i);
     const stop = stops.reduce((a, b) => (Math.abs(b - (this.level.stops - 1) / 2) < Math.abs(a - (this.level.stops - 1) / 2) ? b : a));
     this.addDrive(this.sim.send(i, stop));
     this.flash.delete(i);
     this.fleet.paint(i, 0);
+    this.onSound('start', this.level.vehicles[i].kind / 4);
     return 'sent';
   }
 
@@ -113,7 +119,7 @@ export class Board {
   }
 
   private addDrive(bus: Bus) {
-    this.drives.set(bus.vehicle, { bus, into: this.trackIn(bus.vehicle, bus.stop), out: new Track(driveOut(this.layout, bus.stop)), puffAt: 0, cheered: false });
+    this.drives.set(bus.vehicle, { bus, into: this.trackIn(bus.vehicle, bus.stop), out: new Track(driveOut(this.layout, bus.stop)), puffAt: 0, stopped: this.sim.time >= bus.arriveAt, cheered: false });
   }
 
   private home(i: number, ahead = 0, side = 0) {
@@ -124,7 +130,7 @@ export class Board {
   update(dt: number) {
     for (const e of this.sim.step(dt)) {
       if (e.type === 'join') this.lag[e.road] += 1;
-      else this.runners.push({ from: this.slotPose(e.slot), bus: e.bus, color: e.color, at: this.sim.time });
+      else this.runners.push({ from: this.slotPose(e.slot), bus: e.bus, color: e.color, at: this.sim.time, seated: 0 });
     }
     for (const d of this.drives.values()) this.moveBus(d);
     this.moveBumps();
@@ -144,8 +150,9 @@ export class Board {
       this.effects.puff(p.x - Math.cos(p.angle) * 0.8, p.y - Math.sin(p.angle) * 0.8);
     };
     if (t >= bus.leaveAt) {
-      if (!d.cheered) { d.cheered = true; const s = this.layout.stops[bus.stop]; this.effects.cheer(s.x, s.y); }
-      const way = 4.6 * (t - bus.leaveAt) ** 1.8 + 0.01;
+      if (!d.cheered) { d.cheered = true; const s = this.layout.stops[bus.stop]; this.effects.cheer(s.x, s.y); this.onSound('full'); this.onSound('start', v.kind / 4); }
+      // Мягкий разгон, затем ровная скорость
+      const go = t - bus.leaveAt, way = 0.01 + (go < 1.1 ? 4.6 * go * go : 5.57 + 10.12 * (go - 1.1));
       if (way > d.out.length - 0.5) { this.fleet.hide(i); this.drives.delete(i); return; }
       const p = d.out.pose(way);
       this.fleet.place(i, p.x, p.y, p.angle, scale);
@@ -158,6 +165,7 @@ export class Board {
       this.fleet.place(i, p.x, p.y, p.angle, scale, go < 1 ? 1 - 0.1 * Math.sin(go * Math.PI) : 1);
       if (f < 0.93) trail(p);
     } else {
+      if (!d.stopped) { d.stopped = true; this.onSound('stop'); }
       const s = this.layout.stops[bus.stop], b = t - bus.lastBoard - RUN * 0.9;
       this.fleet.place(i, s.x, s.y, -Math.PI / 2, scale, b > 0 && b < 0.3 ? 1 + 0.07 * Math.sin((b / 0.3) * Math.PI) : 1);
     }
@@ -171,6 +179,7 @@ export class Board {
       if (after < 0) { this.home(b.car, b.distance * ((t - b.at) / (b.hitAt - b.at)) ** 1.6); return true; }
       if (!b.hit) {
         b.hit = true;
+        this.onSound('bump');
         const p = this.position(b.car), nose = b.distance + (LENGTH[v.kind] / 2) * this.layout.lot.scale;
         this.effects.crash(p.x + Math.cos(a) * nose, p.y + Math.sin(a) * nose, a);
       }
@@ -227,7 +236,13 @@ export class Board {
         row({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, angle: a.angle }, level.rows[id], id);
       }
     });
-    this.runners = this.runners.filter((r) => t < r.at + RUN + STAGGER * ABREAST);
+    for (const r of this.runners) {
+      while (r.seated < ABREAST && t >= r.at + RUN + STAGGER * r.seated) {
+        r.seated++;
+        this.onSound('pop', 1 - this.missing(r.bus) / (ROWS[level.vehicles[r.bus.vehicle].kind] * ABREAST));
+      }
+    }
+    this.runners = this.runners.filter((r) => r.seated < ABREAST);
     for (const r of this.runners) {
       const to = layout.stops[r.bus.stop], nx = -Math.sin(r.from.angle), nz = Math.cos(r.from.angle);
       for (let j = 0; j < ABREAST; j++) {
@@ -242,12 +257,15 @@ export class Board {
     crowd.end();
   }
 
-  /** Заполненность каждой машины на остановке */
+  /** Сколько людей ещё не село, считая тех, кто уже бежит */
+  private missing(bus: Bus) {
+    return this.runners.reduce((n, r) => (r.bus === bus ? n + ABREAST - r.seated : n), bus.left * ABREAST);
+  }
+
   labels(): Label[] {
     return this.sim.buses.filter((b) => this.sim.time >= b.arriveAt && this.sim.time < b.leaveAt).map((b) => ({
-      key: `s${b.stop}`, full: 1 - b.left / ROWS[this.level.vehicles[b.vehicle].kind], color: COLORS[b.color],
-      x: this.layout.stops[b.stop].x, z: this.layout.stops[b.stop].y + 1.84,
-    }));
+      key: `s${b.stop}`, missing: this.missing(b), color: b.color, x: this.layout.stops[b.stop].x, z: this.layout.stops[b.stop].y + 1.84,
+    })).filter((l) => l.missing > 0);
   }
 
   private movePads(dt: number) {
