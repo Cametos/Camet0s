@@ -2,7 +2,7 @@ import { normalized, resample, type Pt } from './shapes';
 import type { ShapeName } from './types';
 
 /** Размеры фигуры в единицах сцены. Они задают вместимость, поэтому живут рядом с правилами. */
-export const FIGURE = { rx: 3.7, rz: 2.35, pitch: 0.43, speed: 1.2 };
+export const FIGURE = { rx: 3.1, rz: 2.1, pitch: 0.74, speed: 2.05 };
 const POINTS = 480;
 
 export interface Figure {
@@ -41,7 +41,7 @@ export function figureOf(shape: ShapeName, roads: number): Figure {
   if (known) return known;
   const rough = resample(normalized(shape).map((p) => ({ x: p.x * FIGURE.rx, y: p.y * FIGURE.rz })), POINTS);
   // Четверо в ряд не пройдут острый угол, поэтому контур слегка скруглён.
-  const path = resample(smooth(rough, 7, true), POINTS);
+  const path = resample(smooth(rough, 9, true), POINTS);
   const length = path.reduce((s, a, i) => {
     const b = path[(i + 1) % POINTS];
     return s + Math.hypot(b.x - a.x, b.y - a.y);

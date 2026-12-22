@@ -1,124 +1,175 @@
 import * as THREE from 'three';
-import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { KINDS, LENGTH, type Kind, type Vehicle } from '../core/types';
 import { SHADOW, shadowMesh } from './shadows';
 
 /** Красный, синий, жёлтый, зелёный, фиолетовый, оранжевый, розовый, бирюзовый, салатовый, бордовый */
 export const COLORS = ['#ee2b35', '#2467ee', '#ffcb05', '#0f9a4a', '#8a35e0', '#ff7a12', '#ff7fc8', '#17c9c4', '#a6e01e', '#84143a'];
 
-/** Профиль сбоку, выдавленный на ширину машины со скруглёнными рёбрами. `taper` сужает верх. */
-function profile(points: [number, number][], width: number, bevel: number, taper = 0): THREE.BufferGeometry {
-  const s = new THREE.Shape();
-  // Углы профиля скругляются дугами
-  points.forEach(([x, y], i) => {
-    const [px, py] = points[(i + points.length - 1) % points.length], [nx, ny] = points[(i + 1) % points.length];
-    const cut = (ax: number, ay: number) => {
-      const d = Math.hypot(ax - x, ay - y), k = Math.min(0.2, d * 0.46) / d;
-      return [x + (ax - x) * k, y + (ay - y) * k] as const;
-    };
-    const a = cut(px, py), b = cut(nx, ny);
-    if (i) s.lineTo(...a); else s.moveTo(...a);
-    s.quadraticCurveTo(x, y, ...b);
-  });
-  s.closePath();
-  const soft = bevel * 1.5, depth = width - 2 * soft;
-  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: soft, bevelSize: soft * 0.7, bevelOffset: -soft * 0.7, bevelSegments: 2, curveSegments: 3 });
-  g.translate(0, 0, -depth / 2);
-  if (taper) {
-    const p = g.attributes.position, ys = points.map((q) => q[1]), lo = Math.min(...ys), hi = Math.max(...ys);
-    for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) * (1 - (taper * (p.getY(i) - lo)) / (hi - lo)));
+type Curve = [number, number][];
+/** Плавная кривая через точки: наклон у каждой точки нулевой, поэтому изломов нет */
+const along = (points: Curve, x: number) => {
+  const i = Math.max(1, points.findIndex((p) => p[0] >= x)), last = points[points.length - 1];
+  if (x >= last[0]) return last[1];
+  const [x0, y0] = points[i - 1], [x1, y1] = points[i], t = Math.min(1, Math.max(0, (x - x0) / (x1 - x0)));
+  return y0 + (y1 - y0) * t * t * (3 - 2 * t);
+};
+
+/**
+ * Надутая оболочка вдоль машины: сечение круглое по углам, нос и корма закруглены.
+ * `top` задаёт верх по длине, `soft` округлость сечения (2 овал, больше: ближе к коробке).
+ */
+function shell(from: number, to: number, bottom: number, top: Curve, half: number, { soft = 3.6, ends = 4, narrow = 0, steps = 12, ring = 16 } = {}) {
+  const position: number[] = [], index: number[] = [], pow = (v: number, k: number) => Math.sign(v) * Math.abs(v) ** k;
+  for (let i = 0; i <= steps; i++) {
+    // К концам шаг мельче, чтобы скругление было гладким
+    const t = Math.sin(((i / steps) * 2 - 1) * Math.PI / 2), x = from + ((to - from) * (t + 1)) / 2;
+    const f = Math.max(0.02, (1 - Math.min(1, Math.abs(t)) ** ends) ** (1 / ends)), hi = along(top, x);
+    const mid = (bottom + hi) / 2, h = ((hi - bottom) / 2) * (0.35 + 0.65 * f) * Math.min(1, f * 3);
+    for (let k = 0; k < ring; k++) {
+      const a = ((k + 0.5) / ring) * Math.PI * 2, y = pow(Math.sin(a), 2 / soft);
+      position.push(x, mid + y * h, pow(Math.cos(a), 2 / soft) * half * f * (1 - narrow * (y + 1) / 2));
+      if (i < steps) {
+        const p = i * ring + k, q = i * ring + ((k + 1) % ring);
+        index.push(p, p + ring, q, q, p + ring, q + ring);
+      }
+    }
   }
-  return toCreasedNormals(g.deleteAttribute('uv'), 0.95);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
 }
 
-const wheel = (x: number, z: number, r: number) =>
-  new THREE.CylinderGeometry(r, r, 0.17, 14).rotateX(Math.PI / 2).translate(x, r, z).toNonIndexed().deleteAttribute('uv');
-const block = (x: number, y: number, z: number, l: number, h: number, w: number) =>
-  new THREE.BoxGeometry(l, h, w).translate(x, y, z).toNonIndexed().deleteAttribute('uv');
+/** Красит деталь целиком или по высоте: низ темнее верха, от этого кузов выглядит объёмнее */
+function tone(g: THREE.BufferGeometry, color: string, shade: (y: number) => number = () => 1) {
+  const p = g.attributes.position, c = new THREE.Color(color), out: number[] = [];
+  for (let i = 0; i < p.count; i++) { const v = shade(p.getY(i)); out.push(c.r * v, c.g * v, c.b * v); }
+  g.deleteAttribute('uv');
+  g.setAttribute('color', new THREE.Float32BufferAttribute(out, 3));
+  return g;
+}
+
+/** Круглая деталь: фара, фонарь, зеркало */
+const bean = (x: number, y: number, z: number, l: number, h: number, w: number) => new THREE.SphereGeometry(0.5, 8, 6).scale(l, h, w).translate(x, y, z);
 
 function arrow(x: number, y: number, length: number): THREE.BufferGeometry {
   const s = new THREE.Shape(), a = length / 2, w = Math.min(0.085, length * 0.11), h = Math.min(0.25, length * 0.33), n = Math.min(0.29, length * 0.42);
   s.moveTo(-a, -w); s.lineTo(a - n, -w); s.lineTo(a - n, -h); s.lineTo(a, 0); s.lineTo(a - n, h); s.lineTo(a - n, w); s.lineTo(-a, w); s.closePath();
-  return new THREE.ShapeGeometry(s).toNonIndexed().rotateX(-Math.PI / 2).translate(x, y, 0).deleteAttribute('uv');
+  return new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2).translate(x, y, 0);
 }
 
-/** Модель смотрит вдоль +x. Кузов, тёмные детали (стёкла, колёса) и белые (фары, стрелка) идут отдельно. */
+const WHITE = '#ffffff', RED = '#ff2436', LAMP = '#fff6cf', GLASS = '#3c4568', TYRE = '#232840', RIM = '#c9d1e2';
+
+/** Модель смотрит вдоль +x. Части: кузов цвета машины, стёкла и колёса, огни, стрелка. */
 function model(kind: Kind) {
-  const L = LENGTH[kind] / 2 - 0.05, W = 0.88;
+  const L = LENGTH[kind] / 2 - 0.04, H = 0.42;
   const paint: THREE.BufferGeometry[] = [], dark: THREE.BufferGeometry[] = [], light: THREE.BufferGeometry[] = [];
-  const axle = L * 0.6, r = kind >= 3 ? 0.2 : 0.18;
-  for (const x of [-axle, axle]) for (const z of [-1, 1]) dark.push(wheel(x, z * (W / 2 - 0.05), r));
-  let nose = 0.42;
+  let mark: THREE.BufferGeometry;
+  const body = (g: THREE.BufferGeometry, lo = 0.1, hi = 0.75) => paint.push(tone(g, WHITE, (y) => 0.66 + 0.34 * Math.min(1, Math.max(0, (y - lo) / (hi - lo)))));
+  const roof = (g: THREE.BufferGeometry) => paint.push(tone(g, WHITE));
+  const glass = (g: THREE.BufferGeometry) => dark.push(tone(g, GLASS));
+  const wheels = (axle: number, r: number) => {
+    for (const x of [-axle, axle]) for (const z of [-1, 1]) {
+      dark.push(tone(new THREE.CylinderGeometry(r, r, 0.17, 14).rotateX(Math.PI / 2).translate(x, r, z * (H - 0.05)), TYRE));
+      dark.push(tone(new THREE.CylinderGeometry(r * 0.5, r * 0.5, 0.03, 8).rotateX(Math.PI / 2).translate(x, r, z * (H + 0.045)), RIM));
+    }
+  };
+  /** Фары спереди, красные фонари сзади */
+  const lamps = (front: number, rear: number, tall = 0.16) => {
+    for (const z of [-1, 1]) {
+      light.push(tone(bean(L - 0.05, front, z * 0.27, 0.14, 0.15, 0.2), LAMP));
+      light.push(tone(bean(-L + 0.035, rear, z * 0.29, 0.15, tall, 0.2), RED));
+    }
+  };
   if (kind === 0) {
-    // Малолитражка: покатый капот, круглая кабина
-    paint.push(profile([[-L, 0.14], [L, 0.14], [L, 0.4], [L * 0.55, 0.54], [-L * 0.8, 0.56], [-L, 0.42]], W, 0.1));
-    dark.push(profile([[-L * 0.82, 0.5], [L * 0.5, 0.5], [L * 0.16, 0.82], [-L * 0.55, 0.82]], W * 0.9, 0.08, 0.2));
-    paint.push(profile([[-L * 0.62, 0.78], [L * 0.2, 0.78], [L * 0.12, 0.89], [-L * 0.52, 0.89]], W * 0.76, 0.05));
-    light.push(arrow(-L * 0.2, 0.9, 0.52));
+    // Такси: круглый капот и багажник, на крыше табличка
+    wheels(L * 0.58, 0.19);
+    body(shell(-L, L, 0.12, [[-L, 0.6], [-L * 0.5, 0.7], [L * 0.3, 0.7], [L, 0.54]], H));
+    glass(shell(-L * 0.78, L * 0.58, 0.42, [[-L * 0.78, 0.8], [-L * 0.35, 1.08], [L * 0.1, 1.08], [L * 0.58, 0.72]], H * 0.92, { narrow: 0.16, ends: 3.2, steps: 10 }));
+    roof(shell(-L * 0.6, L * 0.3, 0.86, [[-L * 0.6, 1.14], [L * 0.3, 1.14]], H * 0.78, { soft: 3, ends: 3.4, steps: 8, ring: 12 }));
+    light.push(tone(shell(-L * 0.62, -L * 0.24, 1.12, [[-L, 1.34], [L, 1.34]], 0.29, { ends: 5, steps: 6, ring: 10 }), '#ffd21f'));
+    lamps(0.42, 0.5);
+    mark = arrow(L * 0.09, 1.155, 0.46);
   } else if (kind === 1) {
-    // Минивэн: короткий нос, длинная крыша
-    paint.push(profile([[-L, 0.14], [L, 0.14], [L, 0.44], [L * 0.72, 0.6], [-L, 0.62]], W, 0.1));
-    dark.push(profile([[-L * 0.97, 0.56], [L * 0.7, 0.56], [L * 0.36, 0.94], [-L * 0.88, 0.94]], W * 0.94, 0.08, 0.14));
-    paint.push(profile([[-L * 0.92, 0.9], [L * 0.4, 0.9], [L * 0.32, 1.02], [-L * 0.85, 1.02]], W * 0.84, 0.05));
-    light.push(arrow(-L * 0.27, 1.03, 0.9));
+    // Минивэн: короткий нос, высокая длинная крыша
+    wheels(L * 0.6, 0.2);
+    body(shell(-L, L, 0.12, [[-L, 0.76], [L * 0.35, 0.78], [L, 0.58]], H * 1.02));
+    glass(shell(-L * 0.95, L * 0.78, 0.5, [[-L * 0.95, 1.2], [L * 0.2, 1.22], [L * 0.78, 0.8]], H * 0.97, { narrow: 0.12, ends: 4.5, steps: 10 }));
+    roof(shell(-L * 0.9, L * 0.42, 1, [[-L * 0.9, 1.31], [L * 0.42, 1.3]], H * 0.88, { soft: 3, ends: 4, steps: 8, ring: 12 }));
+    for (const x of [-L * 0.32, L * 0.2]) body(shell(x - 0.05, x + 0.05, 0.6, [[-L, 1.2], [L, 1.2]], H * 0.985, { ends: 8, steps: 4, ring: 10, narrow: 0.1 }));
+    lamps(0.44, 0.74, 0.3);
+    mark = arrow(-L * 0.24, 1.325, 0.92);
   } else if (kind === 2) {
-    // Пикап: кабина впереди, открытый кузов сзади
-    paint.push(profile([[-L, 0.16], [L, 0.16], [L, 0.46], [L * 0.62, 0.58], [-L, 0.58]], W, 0.09));
-    dark.push(profile([[L * 0.02, 0.54], [L * 0.6, 0.54], [L * 0.38, 0.9], [L * 0.06, 0.9]], W * 0.92, 0.07, 0.16));
-    paint.push(profile([[L * 0.02, 0.86], [L * 0.4, 0.86], [L * 0.35, 0.97], [L * 0.05, 0.97]], W * 0.8, 0.04));
-    dark.push(block(-L * 0.48, 0.6, 0, L * 0.86, 0.02, W * 0.72));
-    for (const z of [-1, 1]) paint.push(block(-L * 0.48, 0.64, z * W * 0.42, L * 0.98, 0.16, 0.08));
-    paint.push(block(-L * 0.95, 0.64, 0, 0.08, 0.16, W * 0.9));
-    light.push(arrow(-L * 0.46, 0.62, 0.86));
-    nose = 0.4;
+    // Пикап: круглая кабина на двоих впереди, сзади открытый кузов
+    wheels(L * 0.62, 0.22);
+    body(shell(-L, L, 0.14, [[-L, 0.62], [L * 0.3, 0.64], [L, 0.6]], H * 1.02));
+    glass(shell(-L * 0.06, L * 0.72, 0.48, [[-L * 0.06, 1.1], [L * 0.3, 1.14], [L * 0.72, 0.74]], H * 0.93, { narrow: 0.15, ends: 3.6, steps: 10 }));
+    roof(shell(-L * 0.02, L * 0.5, 0.92, [[-L, 1.22], [L, 1.22]], H * 0.8, { soft: 3, ends: 3.4, steps: 8, ring: 12 }));
+    for (const z of [-1, 1]) body(shell(-L * 0.99, -L * 0.02, 0.5, [[-L, 0.86], [L, 0.86]], 0.055, { ends: 6, steps: 5, ring: 8 }).translate(0, 0, z * (H - 0.045)));
+    body(shell(-L, -L + 0.12, 0.5, [[-L, 0.86], [L, 0.86]], H, { ends: 6, steps: 4, ring: 10 }));
+    glass(new THREE.BoxGeometry(L * 0.86, 0.04, H * 1.68).translate(-L * 0.5, 0.65, 0));
+    lamps(0.44, 0.66, 0.24);
+    mark = arrow(-L * 0.49, 0.69, 0.84);
   } else if (kind === 3) {
-    // Микроавтобус: высокий, со скошенным носом и багажником на крыше
-    paint.push(profile([[-L, 0.16], [L, 0.16], [L, 0.52], [L * 0.86, 0.68], [-L, 0.68]], W, 0.1));
-    dark.push(profile([[-L * 0.985, 0.62], [L * 0.86, 0.62], [L * 0.62, 1.04], [-L * 0.95, 1.04]], W * 0.95, 0.07, 0.1));
-    paint.push(profile([[-L * 0.98, 1], [L * 0.66, 1], [L * 0.58, 1.14], [-L * 0.93, 1.14]], W * 0.88, 0.06));
-    for (const z of [-1, 1]) light.push(block(-L * 0.2, 1.17, z * W * 0.33, L * 1.2, 0.05, 0.05));
-    light.push(arrow(-L * 0.2, 1.15, 1.15));
-    nose = 0.44;
+    // Микроавтобус: высокий, со скошенным носом
+    wheels(L * 0.62, 0.22);
+    body(shell(-L, L, 0.14, [[-L, 0.86], [L * 0.5, 0.86], [L, 0.66]], H * 1.04, { soft: 4.5, ends: 6 }));
+    glass(shell(-L * 0.97, L * 0.9, 0.55, [[-L * 0.97, 1.34], [L * 0.5, 1.36], [L * 0.9, 0.9]], H * 1, { soft: 4.5, narrow: 0.08, ends: 6, steps: 10 }));
+    roof(shell(-L * 0.95, L * 0.66, 1.16, [[-L, 1.48], [L, 1.48]], H * 0.94, { soft: 3.4, ends: 5, steps: 8, ring: 12 }));
+    for (const x of [-L * 0.5, -L * 0.08, L * 0.34]) body(shell(x - 0.045, x + 0.045, 0.7, [[-L, 1.36], [L, 1.36]], H * 1.015, { soft: 4.5, ends: 8, steps: 4, ring: 10, narrow: 0.07 }));
+    lamps(0.48, 0.8, 0.34);
+    mark = arrow(-L * 0.12, 1.495, 1.2);
   } else {
-    // Автобус: плоский нос, пояс окон, люки на крыше
-    paint.push(profile([[-L, 0.16], [L, 0.16], [L, 0.72], [-L, 0.72]], W * 1.02, 0.1));
-    dark.push(profile([[-L * 0.99, 0.66], [L * 0.995, 0.66], [L * 0.95, 1.1], [-L * 0.97, 1.1]], W * 0.98, 0.06, 0.05));
-    paint.push(profile([[-L * 0.99, 1.06], [L * 0.97, 1.06], [L * 0.92, 1.24], [-L * 0.96, 1.24]], W * 0.96, 0.07));
-    for (let i = -3; i <= 3; i++) paint.push(block(i * L * 0.27, 0.88, 0, 0.07, 0.4, W * 0.985));
-    for (const x of [-L * 0.68, L * 0.66]) light.push(block(x, 1.26, 0, 0.36, 0.05, 0.42));
-    light.push(arrow(0, 1.25, 1.35));
-    nose = 0.46;
+    // Автобус: длинный, с поясом окон и двумя люками
+    wheels(L * 0.64, 0.23);
+    body(shell(-L, L, 0.14, [[-L, 0.9], [L, 0.88]], H * 1.06, { soft: 5, ends: 9 }));
+    glass(shell(-L * 0.985, L * 0.99, 0.6, [[-L, 1.42], [L, 1.42]], H * 1.02, { soft: 5, narrow: 0.05, ends: 9, steps: 10 }));
+    roof(shell(-L * 0.98, L * 0.95, 1.24, [[-L, 1.58], [L, 1.58]], H * 0.99, { soft: 3.6, ends: 8, steps: 10, ring: 14 }));
+    for (let i = -3; i <= 3; i++) body(shell(i * L * 0.27 - 0.045, i * L * 0.27 + 0.045, 0.7, [[-L, 1.42], [L, 1.42]], H * 1.035, { soft: 5, ends: 8, steps: 4, ring: 10, narrow: 0.045 }));
+    for (const x of [-L * 0.7, L * 0.68]) light.push(tone(shell(x - 0.17, x + 0.17, 1.5, [[-L, 1.63], [L, 1.63]], 0.2, { ends: 5, steps: 5, ring: 8 }), '#eef2fa'));
+    lamps(0.5, 0.86, 0.36);
+    mark = arrow(0, 1.595, 1.3);
   }
-  for (const z of [-1, 1]) light.push(block(L - 0.01, nose - 0.04, z * W * 0.31, 0.07, 0.12, 0.2));
-  // Кузов чуть уже и выше, колёса остаются круглыми
-  const SLIM = 0.85, TALL = 1.34, BASE = 0.2;
-  const wheels = new Set(dark.slice(0, 4));
-  for (const g of [...paint, ...dark, ...light]) {
-    if (wheels.has(g)) g.scale(1, 1, SLIM);
-    else g.translate(0, -BASE, 0).scale(1, TALL, SLIM).translate(0, BASE, 0);
-  }
-  return [paint, dark, light].map((parts) => {
-    for (const g of parts) for (const name of Object.keys(g.attributes)) if (!['position', 'normal'].includes(name)) g.deleteAttribute(name);
-    return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
-  });
+  return [mergeGeometries(paint), mergeGeometries(dark), mergeGeometries(light), tone(mark, WHITE)];
+}
+
+/** Надпись на табличке такси */
+let sign: { geometry: THREE.BufferGeometry; material: THREE.MeshBasicMaterial } | null = null;
+function taxiSign() {
+  if (sign) return sign;
+  const c = document.createElement('canvas'), g = c.getContext('2d')!;
+  c.width = 192; c.height = 80;
+  g.fillStyle = '#ffd21f'; g.fillRect(0, 0, 192, 80);
+  g.fillStyle = '#1d2136'; g.font = '800 62px Rubik, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('TAXI', 96, 44, 176);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const L = LENGTH[0] / 2 - 0.04;
+  // Читается, если смотреть вслед машине
+  sign = { geometry: new THREE.PlaneGeometry(0.5, 0.2).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2).translate(-L * 0.43, 1.348, 0), material: new THREE.MeshBasicMaterial({ map, toneMapped: false }) };
+  return sign;
 }
 
 const models = KINDS.map(model);
+/** Номер стрелки среди частей модели. Насколько машина шире, когда стоит на остановке. */
+const ARROW = 3, PARKED_WIDER = 0.3;
 /** Из скольких следов складывается тень */
 const TRACE = 6;
 /** Высота крыши, от неё зависит длина тени */
-export const HEIGHT = [1.12, 1.3, 1.23, 1.46, 1.6];
+export const HEIGHT = [1.14, 1.31, 1.22, 1.48, 1.58];
 
-/** Тёмный текст читается на светлых цветах, белый на остальных */
-export const darkText = (color: number) => ['#ffcb05', '#ff7fc8', '#17c9c4', '#a6e01e', '#ff7a12'].includes(COLORS[color]);
-
-/** Все машины одного вида рисуются тремя вызовами, сколько бы их ни было */
+/** Все машины одного вида рисуются несколькими вызовами, сколько бы их ни было */
 export class Fleet {
   readonly group = new THREE.Group();
   private shadow: THREE.InstancedMesh;
   private meshes = new Map<Kind, THREE.InstancedMesh[]>();
   private slot: { kind: Kind; n: number; color: THREE.Color }[];
   private m = new THREE.Matrix4();
+  private t = new THREE.Matrix4();
+  private shrink = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private p = new THREE.Vector3();
   private s = new THREE.Vector3();
@@ -132,11 +183,14 @@ export class Fleet {
     for (const kind of KINDS) {
       if (!count[kind]) continue;
       const materials = [
-        new THREE.MeshPhongMaterial({ shininess: 28, specular: '#3a3a3a' }),
-        new THREE.MeshPhongMaterial({ color: '#363d5e', shininess: 50, specular: '#59618a' }),
-        new THREE.MeshBasicMaterial({ color: '#ffffff' }),
+        new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 45, specular: '#4d4d4d' }),
+        new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 70, specular: '#7d88b5' }),
+        new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
+        new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
       ];
-      const list = models[kind].map((g, i) => {
+      const parts = [...models[kind]];
+      if (kind === 0) { parts.push(taxiSign().geometry); materials.push(taxiSign().material); }
+      const list = parts.map((g, i) => {
         const mesh = new THREE.InstancedMesh(g, materials[i], count[kind]);
         mesh.frustumCulled = false;
         this.group.add(mesh);
@@ -149,13 +203,19 @@ export class Fleet {
     vehicles.forEach((_, i) => this.paint(i, 0));
   }
 
-  place(i: number, x: number, z: number, angle: number, scale: number, squash = 1, y = 0) {
+  /** `parked` от 0 до 1: машина становится шире, стрелка прячется */
+  place(i: number, x: number, z: number, angle: number, scale: number, squash = 1, y = 0, parked = 0) {
     const { kind, n } = this.slot[i];
     this.q.setFromAxisAngle(this.up, -angle);
-    this.m.compose(this.p.set(x, y, z), this.q, this.s.set(scale, scale * squash, scale));
-    for (const mesh of this.meshes.get(kind)!) { mesh.setMatrixAt(n, this.m); mesh.instanceMatrix.needsUpdate = true; }
+    this.m.compose(this.p.set(x, y, z), this.q, this.s.set(scale * (1 + parked * 0.04), scale * squash, scale * (1 + parked * PARKED_WIDER)));
+    this.meshes.get(kind)!.forEach((mesh, k) => {
+      // На остановке вместо стрелки и таблички видно число, поэтому они прячутся
+      if (k >= ARROW && parked) mesh.setMatrixAt(n, this.t.copy(this.m).multiply(this.shrink.makeScale(1 - parked, 1, 1 - parked)));
+      else mesh.setMatrixAt(n, this.m);
+      mesh.instanceMatrix.needsUpdate = true;
+    });
     // Несколько следов от колёс до крыши складываются в одну вытянутую тень
-    const long = LENGTH[kind] * 0.96 * scale, wide = 0.75 * scale;
+    const long = LENGTH[kind] * 0.96 * scale, wide = 0.8 * scale * (1 + parked * PARKED_WIDER);
     for (let k = 0; k < TRACE; k++) {
       const h = y + (k / (TRACE - 1)) * HEIGHT[kind] * scale;
       this.m.compose(this.p.set(x + SHADOW.x * h, 0.03, z + SHADOW.z * h), this.q, this.s.set(long, 1, wide));
@@ -175,7 +235,7 @@ export class Fleet {
     mesh.instanceColor!.needsUpdate = true;
   }
 
-  dispose() { for (const list of this.meshes.values()) for (const m of list) { (m.material as THREE.Material).dispose(); m.dispose(); }
+  dispose() { for (const list of this.meshes.values()) for (const m of list) { if (m.material !== sign?.material) (m.material as THREE.Material).dispose(); m.dispose(); }
     this.shadow.geometry.dispose(); (this.shadow.material as THREE.Material).dispose(); this.shadow.dispose();
   }
 }

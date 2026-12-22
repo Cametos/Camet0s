@@ -50,7 +50,7 @@ describe('бонусы', () => {
       }
       const taken = pulled(at);
       if (!taken.length) continue;
-      wait(() => sim.boarded === boarded(at.state) && sim.next.every((n) => n >= at.state.entered) && sim.buses.every((b) => b.arriveAt <= sim.clock));
+      wait(() => sim.boarded === boarded(at.state) && sim.entered >= at.state.entered && sim.buses.every((b) => b.arriveAt <= sim.clock));
       at = apply(at, { bonus: 'sort' });
       expect(at.state.parked).toEqual([]);
       for (const b of sim.buses) if (b.left) { b.left = 0; b.fullAt = sim.time + 1; }

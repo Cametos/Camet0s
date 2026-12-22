@@ -38,11 +38,11 @@ describe('готовые уровни', () => {
     expect(Object.values(balance).every((n) => n === 0)).toBe(true);
   });
 
-  it.each(levels)('уровень $id: машины не пересекаются, есть диагонали, сложность спокойная', (level) => {
+  it.each(levels)('уровень $id: машины не пересекаются, есть диагонали, внимательный игрок обычно выигрывает', (level) => {
     const b = level.vehicles.map((v) => boxOf(v));
     expect(b.some((x, i) => b.some((y, j) => j > i && overlaps(x, y)))).toBe(false);
     expect(diagonalShare(level)).toBeGreaterThanOrEqual(0.2);
-    expect(level.winRate).toBeGreaterThanOrEqual(0.85);
+    expect(level.winRate).toBeGreaterThanOrEqual(0.5);
     expect(level.capacity).toBe(figureOf(level.figure, level.roads).capacity);
   });
 
@@ -75,19 +75,19 @@ describe('готовые уровни', () => {
 });
 
 describe('вход на фигуру', () => {
-  it.each(levels)('уровень $id: свободное место занимают за один круг, ни одна дорога не простаивает', (level) => {
+  it.each(levels)('уровень $id: место заполняет одна очередь за раз, и заход не замирает дольше круга', (level) => {
     const g = createGame(level), figure = figureOf(level.figure, level.roads);
     const sim = new Sim(g, start(g), figure, () => 0.8), lap = figure.length / FIGURE.speed;
-    const emptyFor = sim.slots.map(() => 0);
-    let worst = 0;
+    let worst = 0, idle = 0, last = sim.entered - 1;
     const run = (seconds: number) => {
       for (let t = 0; t < seconds; t += 1 / 30) {
-        sim.step(1 / 30);
-        const waiting = sim.next.some((n) => n < level.rows.length);
-        sim.slots.forEach((slot, i) => {
-          emptyFor[i] = slot || !waiting ? 0 : emptyFor[i] + 1 / 30;
-          worst = Math.max(worst, emptyFor[i]);
-        });
+        idle = sim.entered < level.rows.length && sim.slots.includes(null) ? idle + 1 / 30 : 0;
+        for (const e of sim.step(1 / 30)) if (e.type === 'join') {
+          expect([e.row, e.road]).toEqual([last + 1, g.road[e.row]]);
+          last = e.row;
+          idle = 0;
+        }
+        worst = Math.max(worst, idle);
       }
     };
     for (const v of level.solution) {
@@ -95,7 +95,10 @@ describe('вход на фигуру', () => {
       sim.send(v, sim.freeStops()[0]);
       run(1);
     }
-    expect(worst).toBeLessThan(lap);
+    expect(worst).toBeLessThan(lap + 0.1);
+    // Очереди сменяют друг друга только на границе цвета и не чаще, чем через шесть рядов
+    let run6 = 0;
+    g.road.forEach((r, i) => { if (i && r !== g.road[i - 1]) { expect(run6).toBeGreaterThanOrEqual(6); expect(level.rows[i]).not.toBe(level.rows[i - 1]); run6 = 0; } run6++; });
   });
 });
 

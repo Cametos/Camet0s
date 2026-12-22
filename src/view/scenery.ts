@@ -65,7 +65,7 @@ export class Scenery {
     const pole = new THREE.CylinderGeometry(0.035, 0.035, 1.1, 6).translate(0, 0.55, 0);
     const plate = new THREE.PlaneGeometry(0.56, 0.56).rotateX(-0.9).translate(0, 1.25, 0.02);
     this.owned.push(texture, face, pole, plate);
-    for (const side of [-1, 1]) { add(pole, frame, l.center.x + side * 1.25, 7.55); add(plate, face, l.center.x + side * 1.25, 7.55); }
+    for (const side of [-1, 1]) { add(pole, frame, l.center.x + side * 1.62, 7.5); add(plate, face, l.center.x + side * 1.62, 7.5); }
 
     // Деревья и кусты там, где нет дорог
     const busy = [...l.roads.flat(), ...l.figure.path.filter((_, i) => i % 8 === 0).map((p) => ({ x: p.x + l.center.x, y: p.y + l.center.y }))];
@@ -78,7 +78,7 @@ export class Scenery {
     for (let i = 0; i < 1600 && trees.length < 30; i++) {
       const x = l.center.x - 9 + r() * 18;
       const z = -4 + r() * 11;
-      if (free(x, z, 1.3)) trees.push({ x, z, s: 0.75 + r() * 0.45 });
+      if (free(x, z, 1.62)) trees.push({ x, z, s: 0.75 + r() * 0.45 });
     }
     const trunk = new THREE.CylinderGeometry(0.07, 0.1, 0.5, 6).translate(0, 0.25, 0);
     const crown = mergeGeometries([

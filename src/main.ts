@@ -7,7 +7,7 @@ import type { Level } from './core/types';
 import { buy, dayOf, GEM_COINS, giftReady, GIFTS, KIT_GEMS, newPlayer, open, Players, PRICE, takeGift, UNLOCK, win, type Player, type Prize } from './player';
 import { Board } from './view/board';
 import { BONUS_TEXT, icon, type IconName } from './view/icons';
-import { COLORS, darkText } from './view/models';
+import { COLORS } from './view/models';
 import { Pace } from './view/pace';
 import { Sound } from './view/sound';
 import { Ticker } from './view/ticker';
@@ -24,7 +24,7 @@ let player: Player = players.current!;
 const save = () => players.save();
 
 /** Видна в меню уровней: по ней понятно, не открыта ли старая копия */
-const VERSION = 11;
+const VERSION = 12;
 
 const canvas = $<HTMLCanvasElement>('scene');
 // На телефонах аппаратное сглаживание почти бесплатно. Встроенной графике компьютера оно стоит
@@ -81,7 +81,7 @@ function openLevel(id: number, taps: Step[] = []) {
     scene.remove(board.scene);
     board.dispose();
   }
-  try { board = new Board(levels[id - 1], taps); } catch { board = new Board(levels[id - 1]); }
+  try { board = new Board(levels[id - 1], taps); } catch (e) { console.warn('ходы не восстановились', e); board = new Board(levels[id - 1]); }
   scene.add(board.scene);
   board.onSound = (name, value) => sound.play(name, value);
   pace.restart();
@@ -522,9 +522,7 @@ function drawLabels() {
     if (!el) { el = document.createElement('div'); tags.set(l.key, el); $('labels').append(el); }
     live.add(l.key);
     setText(el, String(l.missing));
-    el.style.background = COLORS[l.color];
-    el.style.color = darkText(l.color) ? '#27304a' : '#ffffff';
-    const p = toScreen(l.x, 0, l.z);
+    const p = toScreen(l.x, l.y, l.z);
     el.hidden = false;
     el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
   }

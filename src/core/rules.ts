@@ -25,15 +25,29 @@ export interface State {
 export interface Game {
   level: Level;
   blockers: number[][];
+  /** По какой дороге приходит каждый ряд. Освободившееся место заполняет одна очередь, остальные ждут. */
+  road: number[];
   colors: number;
 }
 
 export type Status = 'play' | 'won' | 'stuck';
 
+/** Столько рядов подряд, не меньше, даёт одна очередь. Одноцветная группа между дорогами не делится. */
+const TURN = 6;
+function turns({ rows, roads }: Level): number[] {
+  let road = 0, given = 0;
+  return rows.map((color, i) => {
+    if (given >= TURN && color !== rows[i - 1]) { road = (road + 1) % roads; given = 0; }
+    given++;
+    return road;
+  });
+}
+
 export function createGame(level: Level): Game {
   return {
     level,
     blockers: blockersOf(level.vehicles),
+    road: turns(level),
     colors: Math.max(...level.vehicles.map((v) => v.color)) + 1,
   };
 }

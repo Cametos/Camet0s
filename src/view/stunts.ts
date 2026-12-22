@@ -75,6 +75,36 @@ export class Gull {
   dispose() { disposeAll(this.group); }
 }
 
+/** Шлагбаум перед очередью. Поднят, когда эта очередь заходит на фигуру. */
+export class Barrier {
+  readonly group = new THREE.Group();
+  private boom = new THREE.Group();
+  private lamp: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
+  private lift = 0;
+
+  constructor(at: { x: number; y: number; angle: number }) {
+    const material = new THREE.MeshLambertMaterial({ vertexColors: true }), L = 2.4;
+    const stripes = tinted(new THREE.BoxGeometry(0.15, 0.15, L, 1, 1, 8).translate(0, 0, L / 2), (_x, _y, z) => (Math.floor((z / L) * 8) % 2 ? '#ffffff' : '#ee2b35'));
+    this.boom.add(new THREE.Mesh(stripes, material));
+    this.boom.position.set(0, 0.85, -L / 2 - 0.05);
+    const post = new THREE.Mesh(tinted(new THREE.BoxGeometry(0.26, 1.05, 0.26).translate(0, 0.52, -L / 2 - 0.1), '#3d4460'), material);
+    this.lamp = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), new THREE.MeshBasicMaterial());
+    this.lamp.position.set(0, 1.2, -L / 2 - 0.1);
+    this.group.add(post, this.boom, this.lamp);
+    // Чуть впереди первого ряда, поперёк дороги
+    this.group.position.set(at.x + Math.cos(at.angle) * 0.5, 0, at.y + Math.sin(at.angle) * 0.5);
+    this.group.rotation.y = -at.angle;
+  }
+
+  open(yes: boolean, dt: number) {
+    this.lift += ((yes ? 1 : 0) - this.lift) * Math.min(1, dt * 5);
+    this.boom.rotation.x = -this.lift * 1.35;
+    this.lamp.material.color.set(this.lift > 0.5 ? '#2ee07f' : '#ff3b46');
+  }
+
+  dispose() { disposeAll(this.group); }
+}
+
 /** Малярный валик во всю парковку с полосами всех цветов */
 export class Roller {
   readonly group = new THREE.Group();

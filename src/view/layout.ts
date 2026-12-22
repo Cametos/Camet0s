@@ -4,8 +4,12 @@ import { resample, type Pt } from '../core/shapes';
 import type { Level } from '../core/types';
 
 /** Координаты сцены: x вправо, z (в точках это y) вниз по экрану */
-export const ROAD_WIDTH = 1.62;
-const FIGURE_Z = 4.45, STOP_Z = 10.2, OUT_Z = 8.12, LANE_Z = 12.42, LOT_HALF = 5.6, RING = 6.3;
+export const ROAD_WIDTH = 2.45;
+/** Остановки стоят наискосок: машина смотрит вверх и немного влево */
+export const TILT = 0.36, STOP_ANGLE = -Math.PI / 2 - TILT;
+/** Точка на оси остановки: `ahead` вперёд от её центра */
+export const alongStop = (p: Pt, ahead: number): Pt => ({ x: p.x + Math.cos(STOP_ANGLE) * ahead, y: p.y + Math.sin(STOP_ANGLE) * ahead });
+const FIGURE_Z = 4.15, STOP_Z = 10.2, OUT_Z = 8.12, LANE_Z = 12.42, LOT_HALF = 5.6, RING = 6.3;
 
 export interface Pose { x: number; y: number; angle: number }
 export interface Layout {
@@ -23,19 +27,22 @@ export interface Layout {
   lot: { x: number; z: number; scale: number; ring: number };
 }
 
-function entryRoad(from: Pt, center: Pt): Pose[] {
+function entryRoad(figure: Figure, entry: number, center: Pt): Pose[] {
+  const from = figurePoint(figure, center, entry);
   const side = Math.abs(from.x - center.x) < 1 ? 0 : Math.sign(from.x - center.x);
   const line = side
-    ? [from, { x: center.x + side * 4.75, y: from.y - 1.3 }, { x: center.x + side * 5.1, y: from.y - 2.6 }, { x: center.x + side * 5.1, y: -5 }]
+    ? [from, { x: center.x + side * 4.6, y: from.y - 1.3 }, { x: center.x + side * 4.95, y: from.y - 2.6 }, { x: center.x + side * 4.95, y: -5 }]
     : [from, { x: center.x, y: -5 }];
   // Замкнутый resample проходит путь туда и обратно, берём первую половину
   const dense = smoothLine(resample([...line, ...line.slice(1, -1).reverse()], 400).slice(0, 200), side ? 9 : 0);
   const out: Pose[] = [];
-  let walked = 0;
+  // Очередь ждёт у края фигуры и не стоит на дорожке, по которой ходят люди
+  const clear = (p: Pt) => figure.path.every((q) => Math.hypot(p.x - center.x - q.x, p.y - center.y - q.y) > ROAD_WIDTH / 2 + 0.75);
+  let walked = FIGURE.pitch;
   for (let i = 1; i < dense.length; i++) {
     const a = dense[i - 1], b = dense[i];
     walked += Math.hypot(b.x - a.x, b.y - a.y);
-    if (walked >= FIGURE.pitch) { out.push({ ...b, angle: Math.atan2(a.y - b.y, a.x - b.x) }); walked = 0; }
+    if (walked >= FIGURE.pitch && (out.length || clear(b))) { out.push({ ...b, angle: Math.atan2(a.y - b.y, a.x - b.x) }); walked = 0; }
   }
   return out;
 }
@@ -53,8 +60,8 @@ export function layoutOf(level: Level): Layout {
   return {
     figure, center,
     field: { x: 0, z: 12.55, w: 13.3, h: 25.3 },
-    roads: figure.entries.map((e) => entryRoad(figurePoint(figure, center, e), center)),
-    stops: [...Array.from({ length: level.stops }, (_, i) => i), -1, level.stops].map((i) => ({ x: center.x + (i - (level.stops - 1) / 2) * 1.9, y: STOP_Z })),
+    roads: figure.entries.map((e) => entryRoad(figure, e, center)),
+    stops: [...Array.from({ length: level.stops }, (_, i) => i), -1, level.stops].map((i) => ({ x: center.x + (i - (level.stops - 1) / 2) * 1.8, y: STOP_Z })),
     outZ: OUT_Z, laneZ: LANE_Z,
     lot: { ...lot, scale, ring: Math.min(RING, reach * scale + 0.55) },
   };
@@ -69,7 +76,7 @@ export function figurePoint(f: Figure, center: Pt, u: number): Pose {
 
 /** Путь: по стрелке до объездной дороги, по ней до поворота к остановкам, затем на своё место */
 export function driveIn(l: Layout, from: Pt, dir: number, stop: number): Pt[] {
-  const target = l.stops[stop], { ring: R } = l.lot;
+  const target = l.stops[stop], before = alongStop(target, -(l.laneZ - target.y) / Math.cos(TILT)), { ring: R } = l.lot;
   const x0 = l.lot.x - R, x1 = l.lot.x + R, z0 = l.lot.z - R, z1 = l.lot.z + R, W = 2 * R, total = 8 * R;
   const c = Math.cos(angleOf(dir)), s = Math.sin(angleOf(dir));
   const tx = Math.abs(c) < 1e-6 ? Infinity : ((c > 0 ? x1 : x0) - from.x) / c;
@@ -77,7 +84,7 @@ export function driveIn(l: Layout, from: Pt, dir: number, stop: number): Pt[] {
   const t = Math.min(tx, tz), e = { x: from.x + c * t, y: from.y + s * t };
   const at = tz <= tx ? (s < 0 ? e.x - x0 : 2 * W + (x1 - e.x)) : c > 0 ? W + (e.y - z0) : 3 * W + (z1 - e.y);
   // Съезд с верхней стороны объезда, прямо под остановкой
-  const exitX = Math.min(x1, Math.max(x0, target.x));
+  const exitX = Math.min(x1, Math.max(x0, before.x));
   const goal = exitX - x0;
   const forward = (((goal - at) % total) + total) % total, clockwise = forward <= total / 2, span = clockwise ? forward : total - forward;
   const passed = [
@@ -90,13 +97,14 @@ export function driveIn(l: Layout, from: Pt, dir: number, stop: number): Pt[] {
   return [
     from, e, ...passed,
     { x: exitX, y: z0 },
-    { x: target.x, y: l.laneZ }, target,
+    before, target,
   ];
 }
 
 export const driveOut = (l: Layout, stop: number): Pt[] => {
   const p = l.stops[stop], left = p.x < 0;
-  return [p, { x: p.x, y: l.outZ }, { x: p.x + (left ? -34 : 34), y: l.outZ }];
+  const turn = alongStop(p, (p.y - l.outZ) / Math.cos(TILT));
+  return [p, turn, { x: p.x + (left ? -34 : 34), y: l.outZ }];
 };
 
 /** Движение по ломаной с плавными поворотами */

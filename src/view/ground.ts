@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { rng } from '../core/random';
 import { normalized, type Pt } from '../core/shapes';
 import type { Level, ShapeName } from '../core/types';
-import { ROAD_WIDTH, type Layout } from './layout';
+import { ROAD_WIDTH, TILT, type Layout } from './layout';
 import type { Theme } from './theme';
 
 const PX = 72, PAD = { top: 4, side: 3.2, bottom: 0.6 };
@@ -65,19 +65,19 @@ export function paintGround(level: Level, l: Layout, theme: Theme, shadows: (c: 
   const gate = path[Math.round(l.figure.gate * path.length) % path.length];
   for (const [color, extra] of [[theme.edge, 0.5], [CURB, 0.3], [ASPHALT, 0]] as const) {
     trace(path); stroke(color, ROAD_WIDTH + extra);
-    for (const road of l.roads) { trace(road, false); stroke(color, ROAD_WIDTH + extra); }
+    for (const [i, road] of l.roads.entries()) { trace([path[Math.round(l.figure.entries[i] * path.length) % path.length], ...road], false); stroke(color, ROAD_WIDTH + extra); }
     c.lineCap = 'butt';
     trace([gate, { x: gate.x, y: top + 0.02 }], false); stroke(color, ROAD_WIDTH + extra);
     c.lineCap = 'round';
   }
   // Островок повторяет форму фигуры
-  trace(normalized(level.figure).map((p) => ({ x: center.x + p.x * 2.45, y: center.y + p.y * 1.18 })));
+  trace(normalized(level.figure).map((p) => ({ x: center.x + p.x * 1.62, y: center.y + p.y * 0.66 })));
   stroke(theme.edge, 0.44); stroke(CURB, 0.28);
   c.fillStyle = EMBLEM[level.figure]; c.fill();
   decorate(c, level.figure, center);
 
   // Зебра через проезд ведёт от прохода к остановкам
-  for (let k = -2; k <= 2; k++) rect(center.x + k * 0.34 - 0.1, top + 0.08, 0.2, 0.92, LINE);
+  for (let k = -2; k <= 2; k++) rect(center.x + k * 0.42 - 0.12, top + 0.06, 0.24, 0.8, LINE);
 
   // Места остановки: рамка, жёлтый край и надпись
   l.stops.forEach((p, i) => paintStop(c, p.x, p.y, i < level.stops ? 'usual' : i === level.stops ? 'gull' : 'closed'));
@@ -117,7 +117,7 @@ export function paintGround(level: Level, l: Layout, theme: Theme, shadows: (c: 
 function paintStop(c: CanvasRenderingContext2D, x: number, z: number, kind: 'usual' | 'gull' | 'closed') {
   const edge = kind === 'gull' ? '#ffc928' : LINE;
   c.save();
-  c.translate(x, z);
+  c.translate(x, z); c.rotate(-TILT);
   if (kind === 'closed') c.globalAlpha = 0.75;
   c.beginPath(); c.roundRect(-0.76, -1.5, 1.52, 3, 0.2); c.fillStyle = kind === 'gull' ? '#6a6350' : '#565d75'; c.fill();
   if (kind === 'closed') c.setLineDash([0.26, 0.2]);
@@ -145,11 +145,13 @@ export function openedStop(at: Pt): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBa
   canvas.width = W * PX; canvas.height = H * PX;
   const c = canvas.getContext('2d')!;
   c.scale(PX, PX);
-  paintStop(c, W / 2, H / 2, 'usual');
+  // Наклон задаёт сама плоскость, поэтому здесь место рисуется прямо
+  c.translate(W / 2, H / 2); c.rotate(TILT);
+  paintStop(c, 0, 0, 'usual');
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map, transparent: true, toneMapped: false }));
-  mesh.rotation.x = -Math.PI / 2;
+  mesh.rotation.set(-Math.PI / 2, 0, TILT);
   mesh.position.set(at.x, 0.01, at.y);
   return mesh;
 }

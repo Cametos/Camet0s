@@ -43,11 +43,11 @@ export function apply(at: Position, step: Step): Position {
   if (step.bonus === 'sort') {
     // Севшие ряды становятся в начало оставшейся очереди и сразу считаются прошедшими
     const taken = pulled(at), gone = new Set(taken.map((t) => t.row));
-    const rows = [
-      ...level.rows.slice(0, state.entered), ...taken.map((t) => level.rows[t.row]),
-      ...level.rows.filter((_, i) => i >= state.entered && !gone.has(i)),
+    const reorder = (list: number[]) => [
+      ...list.slice(0, state.entered), ...taken.map((t) => list[t.row]),
+      ...list.filter((_, i) => i >= state.entered && !gone.has(i)),
     ];
-    return { game: { ...game, level: { ...level, rows } }, state: { ...state, parked: [], entered: state.entered + taken.length } };
+    return { game: { ...game, road: reorder(game.road), level: { ...level, rows: reorder(level.rows) } }, state: { ...state, parked: [], entered: state.entered + taken.length } };
   }
   const vehicles = level.vehicles.map((v, i) => ({ ...v, color: step.colors[i] }));
   return { game: { ...game, level: { ...level, vehicles } }, state };

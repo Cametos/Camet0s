@@ -26,17 +26,17 @@ export class Sim {
   clock = 0;
   slots: (Slot | null)[];
   buses: Bus[] = [];
-  /** Следующий ряд на каждой дороге */
-  next: number[];
+  /** Сколько рядов уже вошло: следующим войдёт ряд с этим номером */
+  entered: number;
   boarded: number;
   /** Остановки, открытые бонусом */
   extra: number;
   private lap: number;
 
   constructor(public game: Game, state: State, readonly figure: Figure, private drive: (vehicle: number, stop: number) => number) {
-    const { rows, capacity, roads } = game.level;
+    const { rows, capacity } = game.level;
     this.lap = figure.length / FIGURE.speed;
-    this.next = this.queue(state.entered, roads);
+    this.entered = state.entered;
     this.boarded = boarded(state);
     this.extra = state.extra;
     // На фигуре остаются последние из вошедших рядов каждого цвета
@@ -54,15 +54,11 @@ export class Sim {
   get liftStop() { return this.game.level.stops; }
   private place(i: number) { return i < this.game.level.stops ? i : i + 1; }
 
-  private queue(entered: number, roads: number) {
-    return Array.from({ length: roads }, (_, r) => entered + ((r - (entered % roads) + roads) % roads));
-  }
-
   /** Очередь перестроилась, часть её рядов уже бежит к машинам. Годится, только когда живая толпа догнала правила. */
   requeue(game: Game, state: State) {
     this.game = game;
     this.boarded = boarded(state);
-    this.next = this.queue(state.entered, game.level.roads);
+    this.entered = state.entered;
   }
 
   position(slot: number, time = this.time) { return slot / this.slots.length + time / this.lap; }
@@ -108,16 +104,12 @@ export class Sim {
           events.push({ type: 'board', row: slot.row, slot: i, bus, color: slot.color });
         }
       }
-      // Все ряды до этого номера войдут при любом порядке, поэтому дороги не ждут друг друга:
-      // свободное место занимает первая дорога, мимо которой оно проходит
-      const limit = Math.min(rows.length, this.boarded + capacity);
-      for (let r = 0; r < this.next.length && !this.slots[i]; r++) {
-        const row = this.next[r];
-        if (row >= limit || !passes(i, entries[r])) continue;
-        this.next[r] += this.next.length;
-        this.slots[i] = { row, color: rows[row], since: this.time };
-        events.push({ type: 'join', row, slot: i, road: r });
-      }
+      // Место заполняет только та очередь, чей сейчас черёд, когда оно проходит мимо её дороги
+      const row = this.entered, road = this.game.road[row];
+      if (this.slots[i] || row >= Math.min(rows.length, this.boarded + capacity) || !passes(i, entries[road])) continue;
+      this.entered++;
+      this.slots[i] = { row, color: rows[row], since: this.time };
+      events.push({ type: 'join', row, slot: i, road });
     }
     return events;
   }

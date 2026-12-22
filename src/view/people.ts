@@ -17,6 +17,9 @@ function part(g: THREE.BufferGeometry, shade: (y: number) => number, swing = 0, 
   return g;
 }
 
+/** Во сколько раз человечек крупнее исходной модели */
+const SIZE = 1.8;
+
 /** Человечек смотрит вдоль +x: круглая голова плавно садится на тело каплей, руки и ноги короткие и пухлые */
 function person(): THREE.BufferGeometry {
   const body = (y: number) => 0.8 + 0.2 * Math.min(1, Math.max(0, y / 0.42));
@@ -26,7 +29,7 @@ function person(): THREE.BufferGeometry {
     parts.push(part(new THREE.CapsuleGeometry(0.06, 0.05, 1, 6).translate(0.012, 0.085, side * 0.075), body, side * 0.7, 0.24));
     parts.push(part(new THREE.CapsuleGeometry(0.046, 0.075, 1, 5).rotateX(-side * 0.38).translate(0.015, 0.29, side * 0.168), () => 0.93, -side * 0.45, 0.4));
   }
-  return mergeGeometries(parts);
+  return mergeGeometries(parts).scale(SIZE, SIZE, SIZE);
 }
 
 /** Вся толпа рисуется одним вызовом. Ноги и руки двигает видеокарта. */
@@ -56,7 +59,7 @@ export class Crowd {
     this.array = this.mesh.instanceMatrix.array as Float32Array;
     this.shadow = shadowMesh(max, 1);
     this.shade = this.shadow.instanceMatrix.array as Float32Array;
-    for (let i = 0; i < max; i++) this.shade.set([0.46, 0, 0.18, 0, 0, 1, 0, 0, -0.08, 0, 0.31, 0, 0, 0.03, 0, 1], i * 16);
+    for (let i = 0; i < max; i++) this.shade.set([0.46 * SIZE, 0, 0.18 * SIZE, 0, 0, 1, 0, 0, -0.08 * SIZE, 0, 0.31 * SIZE, 0, 0, 0.03, 0, 1], i * 16);
   }
 
   begin() { this.n = 0; }
@@ -69,9 +72,9 @@ export class Crowd {
     a[k + 4] = 0; a[k + 5] = scale; a[k + 6] = 0; a[k + 7] = 0;
     a[k + 8] = -s; a[k + 9] = 0; a[k + 10] = c; a[k + 11] = 0;
     a[k + 12] = x; a[k + 13] = y; a[k + 14] = z; a[k + 15] = 1;
-    this.shade[k + 12] = x + SHADOW.x * 0.36;
-    this.shade[k + 14] = z + SHADOW.z * 0.36;
-    this.motion.setXY(this.n, Math.sin(phase) * stride, stride * Math.abs(Math.cos(phase)) * 0.04 + (1 - stride) * Math.sin(breath) * 0.035);
+    this.shade[k + 12] = x + SHADOW.x * 0.36 * SIZE;
+    this.shade[k + 14] = z + SHADOW.z * 0.36 * SIZE;
+    this.motion.setXY(this.n, Math.sin(phase) * stride * SIZE, stride * Math.abs(Math.cos(phase)) * 0.04 + (1 - stride) * Math.sin(breath) * 0.035);
     this.mesh.setColorAt(this.n++, this.tint[color]);
   }
 

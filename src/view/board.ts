@@ -6,29 +6,29 @@ import { RUN, Sim, type Bus } from '../core/sim';
 import { ABREAST, LENGTH, ROWS, WIDTH, type Level } from '../core/types';
 import { Effects } from './effects';
 import { openedStop, paintGround } from './ground';
-import { driveIn, driveOut, figurePoint, layoutOf, Track, type Layout, type Pose } from './layout';
+import { alongStop, driveIn, driveOut, figurePoint, layoutOf, STOP_ANGLE, TILT, Track, type Layout, type Pose } from './layout';
 import { COLORS, Fleet, HEIGHT as HEIGHTS } from './models';
 import { Crowd } from './people';
 import { Scenery } from './scenery';
-import { Gull, Roller } from './stunts';
+import { Barrier, Gull, Roller } from './stunts';
 import type { SoundName } from './sound';
 import { themeOf } from './theme';
 
 /** До остановки не дольше секунды, даже из дальнего ряда */
-const SPEED = 24, LONGEST = 1, SHORTEST = 0.6, SHOULDER = 0.35, JOIN = 0.45, STAGGER = 0.07;
+const SPEED = 24, LONGEST = 1, SHORTEST = 0.6, SHOULDER = 0.56, JOIN = 0.6, STAGGER = 0.07;
 
 interface Drive { bus: Bus; into: Track; out: Track; puffAt: number; stopped: boolean; cheered: boolean }
 interface Bump { car: number; other: number; distance: number; at: number; hitAt: number; hit: boolean }
-/** `run`: сколько секунд ряд бежит до машины */
-interface Runner { from: Pose; bus: Bus; color: number; at: number; seated: number; run: number }
+/** `run`: сколько секунд ряд бежит до машины. `path`: обход фигуры стороной, если ряд бежит прямо из очереди. */
+interface Runner { from: Pose; bus: Bus; color: number; at: number; seated: number; run: number; path?: Track }
 /** Чайка несёт машину: подлёт, подъём, перенос, спуск. Секунды от начала. */
 const GRAB = 0.95, DROP = 2.75, AWAY = 1.1;
 /** Валик прокатывается по парковке за это время */
 const ROLL = 1.5;
 
 export type TapResult = 'sent' | 'blocked' | 'full' | 'none';
-/** Число под машиной: скольких людей ей ещё не хватает */
-export interface Label { key: string; missing: number; color: number; x: number; z: number }
+/** Число на крыше: скольких людей машине ещё не хватает */
+export interface Label { key: string; missing: number; x: number; y: number; z: number }
 const ease = (t: number) => t * t * (3 - 2 * t);
 /** Трогается с места без рывка, тормозит дольше, чем разгоняется */
 const glide = (t: number) => ease(1 - (1 - t) ** 1.35);
@@ -55,6 +55,8 @@ export class Board {
   horizon = -Infinity;
   private fleet: Fleet;
   private crowd = new Crowd(700);
+  /** Шлагбаумы показывают, какая очередь сейчас заходит */
+  private barriers: Barrier[] = [];
   private effects = new Effects();
   private ground: THREE.Mesh;
   private scenery: Scenery;
@@ -82,12 +84,14 @@ export class Board {
     this.ground = paintGround(level, this.layout, theme, this.scenery.paintShadows);
     this.pads = this.layout.stops.map((p) => {
       const pad = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.84), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, toneMapped: false }));
-      pad.rotation.x = -Math.PI / 2;
+      pad.rotation.set(-Math.PI / 2, 0, TILT);
       pad.position.set(p.x, 0.02, p.y);
       return pad;
     });
     this.fleet = new Fleet(level.vehicles);
     this.scene.add(this.ground, this.scenery.group, ...this.pads, this.fleet.group, this.crowd.shadow, this.crowd.mesh, this.effects.mesh);
+    if (level.roads > 1) this.barriers = this.layout.roads.map((road) => new Barrier(road[0]));
+    for (const b of this.barriers) this.scene.add(b.group);
     if (this.state.extra) this.showStop();
     for (const bus of this.sim.buses) this.addDrive(bus);
     level.vehicles.forEach((_, i) => { if (this.state.inLot[i]) this.home(i); else if (!this.drives.has(i)) this.fleet.hide(i); });
@@ -96,11 +100,18 @@ export class Board {
   /** Уровень с учётом бонусов: они меняют очередь и цвета машин */
   get level() { return this.game.level; }
   get at(): Position { return { game: this.game, state: this.state }; }
+  /** Номера рядов, которые ещё стоят на каждой дороге */
+  private queues(): number[][] {
+    const { road, level } = this.game, out: number[][] = Array.from({ length: level.roads }, () => []);
+    for (let i = this.sim.entered; i < road.length; i++) out[road[i]].push(i);
+    return out;
+  }
+
   /** Идёт показ бонуса, нажатия подождут */
   get busy() { return !!this.roller; }
   /** Все, кто мог, вошли и сели, машины доехали: можно перестраивать очередь */
   get calm() {
-    return this.settled && !this.busy && !this.gull && this.sim.buses.every((b) => b.arriveAt <= this.sim.clock) && this.sim.next.every((n) => n >= this.state.entered);
+    return this.settled && !this.busy && !this.gull && this.sim.buses.every((b) => b.arriveAt <= this.sim.clock) && this.sim.entered >= this.state.entered;
   }
 
   get status() { return status(this.game, this.state); }
@@ -117,7 +128,10 @@ export class Board {
 
   /** Место чайки или закрытая остановка под пальцем */
   spotAt(x: number, z: number): 'gull' | 'stop' | null {
-    const n = this.level.stops, near = (i: number) => Math.abs(x - this.layout.stops[i].x) < 0.9 && Math.abs(z - this.layout.stops[i].y) < 1.7;
+    const n = this.level.stops, near = (i: number) => {
+      const p = this.layout.stops[i], dz = z - p.y;
+      return Math.abs(x - p.x - dz * Math.tan(TILT)) < 0.95 && Math.abs(dz) < 1.7;
+    };
     return near(n) && this.sim.isFree(n) ? 'gull' : near(n + 1) && !this.state.extra ? 'stop' : null;
   }
 
@@ -170,15 +184,17 @@ export class Board {
 
   /** Вызывать, когда `calm` */
   useSort(): 'ok' | 'harmful' | 'useless' {
-    const taken = pulled(this.at), n = this.level.roads, { entered } = this.state;
+    const taken = pulled(this.at), queue = this.queues();
     if (!taken.length) return 'useless';
     if (!harmless(apply(this.at, { bonus: 'sort' }))) return 'harmful';
     const t = this.sim.time;
     taken.forEach(({ row, vehicle }, k) => {
-      const bus = this.sim.buses.find((b) => b.vehicle === vehicle)!, road = this.layout.roads[row % n];
-      const from = road[Math.min(road.length - 1, Math.floor((row - entered) / n))], to = this.layout.stops[bus.stop];
-      const at = t + k * 0.09, run = RUN + Math.hypot(to.x - from.x, to.y - from.y) * 0.09;
-      this.runners.push({ from, bus, color: bus.color, at, seated: 0, run });
+      const bus = this.sim.buses.find((b) => b.vehicle === vehicle)!, road = this.layout.roads[this.game.road[row]];
+      const from = road[Math.min(road.length - 1, queue[this.game.road[row]].indexOf(row))], to = this.layout.stops[bus.stop];
+      const side = Math.sign(Math.abs(from.x) > 1 ? from.x : to.x) || 1, { center } = this.layout;
+      const path = new Track([from, { x: side * 5.9, y: Math.max(from.y, center.y - 2.2) }, { x: side * 5.9, y: center.y + 1.6 }, { x: side * 4.2, y: this.layout.outZ - 0.4 }, alongStop(to, 0.9)]);
+      const at = t + k * 0.12, run = RUN + path.length * 0.09;
+      this.runners.push({ from, bus, color: bus.color, at, seated: 0, run, path });
       bus.left = 0;
       bus.lastBoard = at + run - RUN;
       bus.fullAt = Math.max(bus.fullAt === Infinity ? 0 : bus.fullAt, at + run + 0.35);
@@ -346,24 +362,24 @@ export class Board {
       const go = t - bus.leaveAt, way = 0.01 + (go < 1 ? 8.5 * go ** 2.2 : 8.5 + 18.7 * (go - 1));
       if (way > d.out.length - 0.5) { this.fleet.hide(i); this.drives.delete(i); return; }
       const p = d.out.pose(way);
-      this.fleet.place(i, p.x, p.y, p.angle, scale);
+      this.fleet.place(i, p.x, p.y, p.angle, scale, 1, 0, Math.max(0, 1 - go / 0.6));
       trail(p);
     } else if (t < bus.arriveAt && bus.stop === this.sim.liftStop) {
-      const p = this.carried(i, t - bus.sentAt), a = angleOf(v.dir), turn = Math.atan2(Math.sin(-Math.PI / 2 - a), Math.cos(-Math.PI / 2 - a));
-      this.fleet.place(i, p.x, p.z, a + turn * p.go + p.swing, scale * (1 + p.y * 0.035), 1, p.y);
+      const p = this.carried(i, t - bus.sentAt), a = angleOf(v.dir), turn = Math.atan2(Math.sin(STOP_ANGLE - a), Math.cos(STOP_ANGLE - a));
+      this.fleet.place(i, p.x, p.z, a + turn * p.go + p.swing, scale * (1 + p.y * 0.035), 1, p.y, ease(Math.max(0, p.go - 0.6) / 0.4));
     } else if (t < bus.arriveAt) {
       const f = Math.max(0, (t - bus.sentAt) / (bus.arriveAt - bus.sentAt));
       // Плавный разгон и плавная остановка; на старте кузов слегка приседает
       const p = d.into.pose(glide(f) * d.into.length), go = (t - bus.sentAt) / 0.35;
       if (f < 0.02) p.angle = angleOf(v.dir);
-      this.fleet.place(i, p.x, p.y, p.angle, scale, go < 1 ? 1 - 0.035 * Math.sin(go * Math.PI) : 1);
+      this.fleet.place(i, p.x, p.y, p.angle, scale, go < 1 ? 1 - 0.035 * Math.sin(go * Math.PI) : 1, 0, ease(Math.max(0, f - 0.6) / 0.4));
       if (f < 0.93) trail(p);
     } else {
       if (!d.stopped) { d.stopped = true; this.onSound('stop'); }
       const s = this.layout.stops[bus.stop], b = this.sim.time - bus.lastBoard - RUN * 0.9;
       // После остановки кузов мягко качается и затихает, на каждый севший ряд чуть приседает
       const rest = t - bus.arriveAt, sway = rest < 0.7 ? Math.sin(rest * 11) * 0.025 * (1 - rest / 0.7) ** 2 : 0;
-      this.fleet.place(i, s.x, s.y, -Math.PI / 2, scale, 1 - sway + (b > 0 && b < 0.3 ? 0.05 * Math.sin((b / 0.3) * Math.PI) : 0));
+      this.fleet.place(i, s.x, s.y, STOP_ANGLE, scale, 1 - sway + (b > 0 && b < 0.3 ? 0.05 * Math.sin((b / 0.3) * Math.PI) : 0), 0, 1);
     }
   }
 
@@ -404,7 +420,7 @@ export class Board {
 
   private moveCrowd(dt: number) {
     const mixed = Math.min(1, (this.sim.clock - this.mixedAt) / 0.4), pop = mixed < 1 ? 0.2 + 0.8 * Math.sin((mixed * Math.PI) / 2) + 0.18 * Math.sin(mixed * Math.PI) : 1;
-    const { crowd, sim, layout, level } = this, t = sim.time, n = level.roads, walk = this.walk;
+    const { crowd, sim, layout, level } = this, t = sim.time, walk = this.walk, queues = this.queues(), next = this.game.road[sim.entered];
     crowd.begin();
     const row = (p: Pose, color: number, id: number, stride: number, size = 1) => {
       if (p.y < this.horizon) return;
@@ -418,7 +434,7 @@ export class Board {
       if (!slot) return;
       const p = this.slotPose(i), f = ease(Math.min(1, (t - slot.since) / JOIN));
       if (f < 1) {
-        const q = layout.roads[slot.row % n][0];
+        const q = layout.roads[this.game.road[slot.row]][0];
         p.x = q.x + (p.x - q.x) * f; p.y = q.y + (p.y - q.y) * f;
         p.angle = q.angle + Math.atan2(Math.sin(p.angle - q.angle), Math.cos(p.angle - q.angle)) * f;
       }
@@ -427,10 +443,9 @@ export class Board {
     layout.roads.forEach((road, r) => {
       this.lag[r] = Math.max(0, this.lag[r] - dt * Math.max(1.6, this.lag[r] * 3));
       this.stride[r] += ((this.lag[r] > 0.02 ? 1 : 0) - this.stride[r]) * Math.min(1, dt * 9);
-      const first = sim.next[r];
-      for (let k = 0; k < road.length - 1; k++) {
-        const id = first + k * n;
-        if (id >= level.rows.length) break;
+      this.barriers[r]?.open(r === next, dt);
+      for (let k = 0; k < Math.min(road.length - 1, queues[r].length); k++) {
+        const id = queues[r][k];
         const at = Math.min(road.length - 1.001, k + this.lag[r]), i = Math.floor(at), f = at - i, a = road[i], b = road[i + 1];
         row({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, angle: a.angle }, level.rows[id], id, this.stride[r], pop);
       }
@@ -443,14 +458,19 @@ export class Board {
     }
     this.runners = this.runners.filter((r) => r.seated < ABREAST);
     for (const r of this.runners) {
-      const to = layout.stops[r.bus.stop], nx = -Math.sin(r.from.angle), nz = Math.cos(r.from.angle);
+      const to = alongStop(layout.stops[r.bus.stop], 0.9), nx = -Math.sin(r.from.angle), nz = Math.cos(r.from.angle);
       for (let j = 0; j < ABREAST; j++) {
         const f = (t - r.at - j * STAGGER) / r.run, o = (j - (ABREAST - 1) / 2) * SHOULDER;
         if (f >= 1) continue;
-        const k = Math.max(0, f), x = r.from.x + nx * o, z = r.from.y + nz * o, tz = to.y - 0.9;
+        const k = Math.max(0, f), x = r.from.x + nx * o, z = r.from.y + nz * o, tz = to.y;
+        if (r.path) {
+          const p = r.path.pose(ease(k) * r.path.length), w = o * (1 - 0.6 * Math.sin(k * Math.PI));
+          crowd.add(p.x - Math.sin(p.angle) * w, p.y + Math.cos(p.angle) * w, Math.max(0, k - 0.85) * 2.2, p.angle, walk * 13 + j, 1, 0, 1 - 0.5 * ease(Math.max(0, k - 0.8) / 0.2), r.color);
+          continue;
+        }
         // Сначала выходят по зебре вниз, затем сворачивают к своей машине
         const side = ease(k), turn = Math.atan2(tz - z, (to.x - x) * 6 * k * (1 - k));
-        crowd.add(x + (to.x - x) * side, z + (tz - z) * k, Math.sin(Math.min(1, k * 1.15) * Math.PI) * 0.1 + Math.max(0, k - 0.75) * 1.6, turn, walk * 13 + j, 1, 0, 1 - 0.5 * ease(Math.max(0, k - 0.7) / 0.3), r.color);
+        crowd.add(x + (to.x - x) * side, z + (tz - z) * k, Math.sin(Math.min(1, k * 1.15) * Math.PI) * 0.1 + Math.max(0, k - 0.75) * 1.4, turn, walk * 13 + j, 1, 0, 1 - 0.5 * ease(Math.max(0, k - 0.7) / 0.3), r.color);
       }
     }
     crowd.end();
@@ -462,16 +482,17 @@ export class Board {
   }
 
   labels(): Label[] {
-    return this.sim.buses.filter((b) => this.sim.clock >= b.arriveAt && this.sim.clock < b.leaveAt).map((b) => ({
-      key: `s${b.stop}`, missing: this.missing(b), color: b.color, x: this.layout.stops[b.stop].x, z: this.layout.stops[b.stop].y + 1.84,
-    })).filter((l) => l.missing > 0);
+    return this.sim.buses.filter((b) => this.sim.clock >= b.arriveAt && this.sim.clock < b.leaveAt).map((b) => {
+      const { x, y: z } = alongStop(this.layout.stops[b.stop], -0.6);
+      return { key: `s${b.stop}`, missing: this.missing(b), x, y: HEIGHTS[this.level.vehicles[b.vehicle].kind] * this.layout.lot.scale, z };
+    }).filter((l) => l.missing > 0);
   }
 
   private movePads(dt: number) {
     this.pads.forEach((pad, i) => {
       const bus = this.sim.buses.find((b) => b.stop === i && this.sim.clock < b.leaveAt), m = pad.material;
       if (bus) m.color.set(COLORS[bus.color]);
-      m.opacity += ((bus ? 0.6 : 0) - m.opacity) * Math.min(1, dt * 7);
+      m.opacity += ((bus ? 0.32 : 0) - m.opacity) * Math.min(1, dt * 7);
     });
   }
 
@@ -481,6 +502,7 @@ export class Board {
       material.map?.dispose(); material.dispose(); geometry.dispose();
     });
     for (const s of [this.gull, this.roller]) s?.model.dispose();
+    for (const b of this.barriers) b.dispose();
     if (this.newStop) { this.newStop.geometry.dispose(); this.newStop.material.map?.dispose(); this.newStop.material.dispose(); }
     this.fleet.dispose(); this.crowd.dispose(); this.effects.dispose(); this.scenery.dispose();
     for (const pad of this.pads) { pad.geometry.dispose(); pad.material.dispose(); }
