@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Автобусы и человечки</title>
+<meta name="claude:search" content="Браузерная головоломка: машины выезжают с забитой парковки по стрелкам, в том числе по диагонали, и забирают человечков своего цвета с дорог в форме фигур. Десять уровней, жизней нет. Жанр bus jam, parking jam, сортировка по цвету.">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800&display=swap">
+</head>
+<body>
+<canvas id="scene" aria-label="Игровое поле"></canvas>
+<div id="labels" aria-hidden="true"></div>
+<header>
+  <button id="open-levels" type="button"><b id="level-name"></b><span id="cars-left"></span></button>
+  <button id="restart" type="button">Заново</button>
+</header>
+<output id="fps" hidden></output>
+<div id="hint" role="status"></div>
+<div id="dead-end" role="status" hidden><p>Отсюда уже не выиграть</p><button type="button" data-restart>Заново</button></div>
+
+<dialog id="won"><h2>Уровень пройден</h2><p id="won-text"></p><button id="next" type="button" class="main">Дальше</button><button type="button" data-restart>Сыграть ещё раз</button></dialog>
+<dialog id="stuck"><h2>Тупик</h2><p>Все ходы закончились. Уровень точно проходится: попробуйте другой порядок.</p><button type="button" class="main" data-restart>Начать заново</button></dialog>
+<dialog id="levels"><h2>Уровни</h2><div id="level-list"></div><label><input id="show-fps" type="checkbox"> Показывать кадры в секунду</label><button id="close-levels" type="button" class="main">Закрыть</button></dialog>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

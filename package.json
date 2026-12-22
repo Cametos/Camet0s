@@ -1,0 +1,29 @@
+{
+  "name": "bus-game",
+  "version": "1.0.0",
+  "description": "Головоломка: машины, остановки и человечки",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc && vite build",
+    "test": "vitest run",
+    "levels": "tsx tools/generate.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Cametos/Camet0s.git"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "type": "module"
+}
