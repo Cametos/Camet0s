@@ -1,0 +1,89 @@
+import { FIGURE, type Figure } from './figure';
+import { boarded, type Game, type State } from './rules';
+import { ROWS } from './types';
+
+/** Сколько ряд бежит от выхода с фигуры до машины, секунд */
+export const RUN = 0.6;
+const LEAVE_PAUSE = 0.2, CLEAR_STOP = 0.4;
+
+export interface Slot { row: number; color: number; since: number }
+export interface Bus {
+  vehicle: number; color: number; stop: number; left: number;
+  sentAt: number; arriveAt: number; leaveAt: number; lastBoard: number;
+}
+export type SimEvent =
+  | { type: 'join'; row: number; slot: number; road: number }
+  | { type: 'board'; row: number; slot: number; bus: Bus; color: number };
+
+/** Живая партия: толпа идёт по фигуре, ряды садятся, проходя мимо выхода. Не зависит от графики. */
+export class Sim {
+  time = 0;
+  slots: (Slot | null)[];
+  buses: Bus[] = [];
+  next: number;
+  boarded: number;
+  private lap: number;
+
+  constructor(readonly game: Game, state: State, readonly figure: Figure, private drive: (vehicle: number, stop: number) => number) {
+    const { rows, capacity } = game.level;
+    this.lap = figure.length / FIGURE.speed;
+    this.next = state.entered;
+    this.boarded = boarded(state);
+    // На фигуре остаются последние из вошедших рядов каждого цвета
+    const keep = state.onFigure.slice();
+    const on: number[] = [];
+    for (let i = state.entered - 1; i >= 0; i--) if (keep[rows[i]] > 0) { keep[rows[i]]--; on.push(i); }
+    this.slots = Array.from({ length: capacity }, (_, i) => (i < on.length ? { row: on[i], color: rows[on[i]], since: -9 } : null));
+    this.buses = state.parked.map((p, stop) => ({
+      ...p, stop, sentAt: -9, arriveAt: -9, leaveAt: Infinity, lastBoard: -9,
+    }));
+  }
+
+  position(slot: number, time = this.time) { return slot / this.slots.length + time / this.lap; }
+
+  freeStops(): number[] {
+    const busy = new Set(this.buses.filter((b) => this.time < b.leaveAt + CLEAR_STOP).map((b) => b.stop));
+    return Array.from({ length: this.game.level.stops }, (_, i) => i).filter((i) => !busy.has(i));
+  }
+
+  send(vehicle: number, stop: number): Bus {
+    const { kind, color } = this.game.level.vehicles[vehicle];
+    const bus: Bus = {
+      vehicle, color, stop, left: ROWS[kind], sentAt: this.time,
+      arriveAt: this.time + this.drive(vehicle, stop), leaveAt: Infinity, lastBoard: -9,
+    };
+    this.buses.push(bus);
+    return bus;
+  }
+
+  /** Все уехали */
+  get empty() { return this.buses.every((b) => this.time > b.leaveAt + CLEAR_STOP); }
+
+  step(dt: number): SimEvent[] {
+    const events: SimEvent[] = [], { rows, roads } = this.game.level, { gate, entries } = this.figure;
+    const before = this.time;
+    this.time += dt;
+    const passes = (slot: number, at: number) => Math.floor(this.position(slot, before) - at) !== Math.floor(this.position(slot) - at);
+    for (let i = 0; i < this.slots.length; i++) {
+      const slot = this.slots[i];
+      if (slot && passes(i, gate)) {
+        // Только машина, отправленная раньше других того же цвета, даже если она ещё едет
+        const bus = this.buses.find((b) => b.color === slot.color && b.left > 0);
+        if (bus && bus.arriveAt <= this.time) {
+          bus.left--;
+          bus.lastBoard = this.time;
+          if (!bus.left) bus.leaveAt = this.time + RUN + LEAVE_PAUSE;
+          this.slots[i] = null;
+          this.boarded++;
+          events.push({ type: 'board', row: slot.row, slot: i, bus, color: slot.color });
+        }
+      }
+      if (!this.slots[i] && this.next < rows.length && passes(i, entries[this.next % roads])) {
+        const row = this.next++;
+        this.slots[i] = { row, color: rows[row], since: this.time };
+        events.push({ type: 'join', row, slot: i, road: row % roads });
+      }
+    }
+    return events;
+  }
+}

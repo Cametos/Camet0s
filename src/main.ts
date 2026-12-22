@@ -1,18 +1,19 @@
 import './style.css';
 import * as THREE from 'three';
 import data from './levels.json';
-import type { Level } from './core/types';
+import { createGame, send, start } from './core/rules';
 import { solve } from './core/solver';
+import type { Level } from './core/types';
 import { Board } from './view/board';
-import { FIELD } from './view/layout';
 import { GROUND } from './view/ground';
 
 const levels = data as unknown as Level[];
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const all = (selector: string) => document.querySelectorAll<HTMLElement>(selector);
 
-// Сохранение: только удобство, без него игра работает так же.
-const KEY = 'bus-game';
-const saved: { level: number; done: number[] } = { level: 1, done: [] };
+// Сохранение: уровни длинные, поэтому запоминаются и сделанные ходы. Без хранилища игра работает так же.
+const KEY = 'bus-game-2';
+const saved: { level: number; done: number[]; taps: number[] } = { level: 1, done: [], taps: [] };
 try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* хранилище недоступно */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* хранилище недоступно */ } };
 
@@ -23,58 +24,80 @@ renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(GROUND);
 
-const TILT = (32 * Math.PI) / 180, MIDDLE = FIELD.height / 2;
-const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 100);
-camera.position.set(0, 40 * Math.cos(TILT), MIDDLE + 40 * Math.sin(TILT));
-camera.lookAt(0, 0, MIDDLE);
-
-scene.add(new THREE.HemisphereLight('#ffffff', '#d8b48c', 2.1));
-const sun = new THREE.DirectionalLight('#fff4dd', 2);
-sun.position.set(-7, 20, MIDDLE - 4);
-sun.target.position.set(0, 0, MIDDLE);
+const TILT = (32 * Math.PI) / 180, COS = Math.cos(TILT), SIN = Math.sin(TILT);
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 140);
+scene.add(new THREE.HemisphereLight('#ffffff', '#cfae90', 2.2));
+const sun = new THREE.DirectionalLight('#fff4dd', 2.1);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 2048);
-Object.assign(sun.shadow.camera, { left: -7.5, right: 7.5, top: 13, bottom: -13, near: 1, far: 40 });
+sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.002;
 scene.add(sun, sun.target);
-const shade = new THREE.Mesh(new THREE.PlaneGeometry(14, 26), new THREE.ShadowMaterial({ color: '#3a1f33', opacity: 0.28 }));
+const shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ color: '#2a1530', opacity: 0.3 }));
 shade.rotation.x = -Math.PI / 2;
-shade.position.set(0, 0.01, MIDDLE);
+shade.position.y = 0.01;
 shade.receiveShadow = true;
 scene.add(shade);
 
 let board: Board;
-let shown = false;
-let solverTimer = 0;
+let shown = false, solverTimer = 0, speed = 1;
 
-function resize() {
-  const w = innerWidth, h = innerHeight, bar = 58;
+/** Приближение: зум и сдвиг в долях от полного вида */
+const view = { zoom: 1, x: 0, y: 0 };
+const BAR = 58;
+
+function frameField() {
+  const { field: f } = board.layout, w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
-  const needH = FIELD.height * Math.cos(TILT) + 0.8;
-  const unit = Math.min(w / FIELD.width, (h - bar) / needH);
-  camera.left = -w / 2 / unit; camera.right = w / 2 / unit;
-  // Поле центрируется в части экрана под кнопками
-  camera.top = (h + bar) / 2 / unit; camera.bottom = camera.top - h / unit;
+  const unit = Math.min(w / f.w, (h - BAR) / (f.h * COS + 0.7)) * view.zoom;
+  const halfW = w / 2 / unit, halfH = h / 2 / unit;
+  // Сдвиг ограничен, чтобы поле не терялось
+  const mx = Math.max(0, f.w / 2 - halfW), my = Math.max(0, (f.h * COS) / 2 + BAR / unit - halfH);
+  view.x = Math.min(mx, Math.max(-mx, view.x));
+  view.y = Math.min(my, Math.max(-my, view.y));
+  const lift = BAR / 2 / unit;
+  Object.assign(camera, { left: view.x - halfW, right: view.x + halfW, top: view.y + halfH + lift, bottom: view.y - halfH + lift });
+  camera.position.set(f.x, 60 * COS, f.z + 60 * SIN);
+  camera.lookAt(f.x, 0, f.z);
   camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  sun.position.set(f.x - 9, 26, f.z - 6);
+  sun.target.position.set(f.x, 0, f.z);
+  const r = Math.max(f.w, f.h) / 2 + 1.5, side = Math.min(f.w, f.h) / 2 + 3;
+  Object.assign(sun.shadow.camera, { left: -(f.w > f.h ? r : side), right: f.w > f.h ? r : side, top: f.w > f.h ? side : r, bottom: -(f.w > f.h ? side : r), near: 1, far: 60 });
+  sun.shadow.camera.updateProjectionMatrix();
+  shade.position.set(f.x, 0.01, f.z);
+  shade.scale.set(f.w + 8, f.h + 8, 1);
 }
 
-function openLevel(id: number) {
-  if (board) { scene.remove(board.scene); board.dispose(); }
-  board = new Board(levels[id - 1]);
+const isWide = () => innerWidth / Math.max(1, innerHeight - BAR) > 1.15;
+
+function openLevel(id: number, taps: number[] = []) {
+  if (board) {
+    if (board.level.id !== id) view.zoom = 1;
+    scene.remove(board.scene);
+    board.dispose();
+  }
+  try { board = new Board(levels[id - 1], isWide(), taps); } catch { board = new Board(levels[id - 1], isWide()); }
   scene.add(board.scene);
-  saved.level = id;
+  Object.assign(saved, { level: id, taps: board.taps });
   save();
   shown = false;
   clearTimeout(solverTimer);
   $('dead-end').hidden = true;
   document.querySelectorAll('dialog').forEach((d) => d.close());
-  refresh();
-  if (id === 1) hint('Нажмите на машину, перед которой свободно');
+  frameField();
+  if (id === 1 && !board.taps.length) hint('Нажмите на машину, перед которой свободно');
 }
 
-function refresh() {
-  $('level-name').textContent = `Уровень ${board.level.id}`;
-  $('cars-left').textContent = `машин: ${board.carsLeft}`;
+/** Вернуться к последней позиции, из которой точно можно выиграть */
+function goBack() {
+  const { level, taps } = board, game = createGame(level);
+  const states = [start(game)];
+  for (const v of taps) states.push(send(game, states[states.length - 1], v));
+  let k = taps.length - 1;
+  while (k > 0 && solve(game, states[k], 600).result !== 'solved') k--;
+  openLevel(level.id, taps.slice(0, Math.max(0, k)));
+  hint('Ход возвращён');
 }
 
 let hintTimer = 0;
@@ -85,26 +108,67 @@ function hint(text: string) {
   hintTimer = window.setTimeout(() => $('hint').classList.remove('on'), 2200);
 }
 
-function afterMove() {
-  refresh();
+function act(x: number, y: number) {
+  const p = toFloor(x, y);
+  const result = p && board.tap(p.x, p.z);
+  if (result === 'full') hint('Все остановки заняты');
+  if (result !== 'sent') return;
+  save();
   $('hint').classList.remove('on');
   clearTimeout(solverTimer);
-  // Честно предупреждаем, если выиграть уже нельзя, даже когда ходы ещё есть.
+  // Честно предупреждаем, если выиграть уже нельзя, даже когда ходы ещё есть
   const { game, state } = board;
   solverTimer = window.setTimeout(() => {
-    if (board.status === 'play') $('dead-end').hidden = solve(game, state, 1500).result !== 'impossible';
-  }, 60);
+    $('dead-end').hidden = board.status !== 'play' || solve(game, state, 150).result !== 'impossible';
+  }, 80);
 }
 
-const ray = new THREE.Raycaster(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.4), hit = new THREE.Vector3();
+const ray = new THREE.Raycaster(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.3);
+function toFloor(x: number, y: number) {
+  ray.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera);
+  return ray.ray.intersectPlane(floor, new THREE.Vector3());
+}
+
+function zoomAt(x: number, y: number, factor: number) {
+  const zoom = Math.min(4, Math.max(1, view.zoom * factor));
+  const before = (camera.right - camera.left) / innerWidth, after = (before * view.zoom) / zoom;
+  view.x += (x - innerWidth / 2) * (before - after);
+  view.y -= (y - (innerHeight + BAR) / 2) * (before - after);
+  view.zoom = zoom;
+  frameField();
+}
+
+// Короткое касание отправляет машину, протягивание двигает поле, два пальца или колесо приближают
+const fingers = new Map<number, { x: number; y: number; x0: number; y0: number; moved: boolean }>();
 canvas.addEventListener('pointerdown', (e) => {
-  ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), camera);
-  if (!ray.ray.intersectPlane(floor, hit)) return;
-  const result = board.tap(hit.x, hit.z);
-  if (result === 'sent') afterMove();
-  if (result === 'blocked') hint('Путь закрыт: мешает машина, которая мигает');
-  if (result === 'full') hint('Все остановки заняты');
+  canvas.setPointerCapture(e.pointerId);
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: false });
+  if (fingers.size > 1) for (const f of fingers.values()) f.moved = true;
 });
+canvas.addEventListener('pointermove', (e) => {
+  const f = fingers.get(e.pointerId);
+  if (!f) return;
+  const dx = e.clientX - f.x, dy = e.clientY - f.y;
+  const other = [...fingers].find(([id]) => id !== e.pointerId)?.[1];
+  if (other) {
+    const was = Math.hypot(f.x - other.x, f.y - other.y), now = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+    zoomAt((e.clientX + other.x) / 2, (e.clientY + other.y) / 2, now / Math.max(1, was));
+  }
+  if (Math.hypot(e.clientX - f.x0, e.clientY - f.y0) > 9) f.moved = true;
+  if (f.moved && view.zoom > 1) {
+    const u = (camera.right - camera.left) / innerWidth / fingers.size;
+    view.x -= dx * u; view.y += dy * u;
+    frameField();
+  }
+  f.x = e.clientX; f.y = e.clientY;
+});
+canvas.addEventListener('pointerup', (e) => {
+  const f = fingers.get(e.pointerId);
+  fingers.delete(e.pointerId);
+  if (f && !f.moved) act(e.clientX, e.clientY);
+});
+canvas.addEventListener('pointercancel', (e) => fingers.delete(e.pointerId));
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 
 $('open-levels').addEventListener('click', () => {
   $('level-list').replaceChildren(...levels.map((l) => {
@@ -114,14 +178,17 @@ $('open-levels').addEventListener('click', () => {
     b.className = saved.done.includes(l.id) ? 'done' : '';
     b.ariaLabel = `Уровень ${l.id}${b.className ? ', пройден' : ''}`;
     if (l.id === board.level.id) b.setAttribute('aria-current', 'true');
-    b.addEventListener('click', () => openLevel(l.id));
+    b.addEventListener('click', () => (l.id === board.level.id ? $<HTMLDialogElement>('levels').close() : openLevel(l.id)));
     return b;
   }));
   $<HTMLDialogElement>('levels').showModal();
 });
-$('close-levels').addEventListener('click', () => $<HTMLDialogElement>('levels').close());
-for (const b of [$('restart'), ...document.querySelectorAll<HTMLElement>('[data-restart]')]) b.addEventListener('click', () => openLevel(board.level.id));
+$('restart').addEventListener('click', () => (board.taps.length > 5 ? $<HTMLDialogElement>('again').showModal() : openLevel(board.level.id)));
+all('[data-restart]').forEach((b) => b.addEventListener('click', () => openLevel(board.level.id)));
+all('[data-back]').forEach((b) => b.addEventListener('click', goBack));
+all('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog')!.close()));
 $('next').addEventListener('click', () => openLevel((board.level.id % levels.length) + 1));
+$('fast').addEventListener('click', () => { speed = 3 - speed; $('fast').setAttribute('aria-pressed', String(speed === 2)); });
 $<HTMLInputElement>('show-fps').addEventListener('change', (e) => { $('fps').hidden = !(e.target as HTMLInputElement).checked; });
 
 function showEnd() {
@@ -130,6 +197,7 @@ function showEnd() {
   const won = board.status === 'won', { id } = board.level;
   if (won) {
     if (!saved.done.includes(id)) saved.done.push(id);
+    saved.taps = [];
     save();
     const last = id === levels.length;
     $('won-text').textContent = last ? 'Это был последний уровень прототипа.' : 'Все уехали, парковка пуста.';
@@ -139,18 +207,25 @@ function showEnd() {
 }
 
 const tags = new Map<string, HTMLDivElement>(), spot = new THREE.Vector3();
+const toScreen = (x: number, y: number, z: number) => {
+  spot.set(x, y, z).project(camera);
+  return { x: ((spot.x + 1) / 2) * innerWidth, y: ((1 - spot.y) / 2) * innerHeight };
+};
+function setText(el: HTMLElement, text: string) { if (el.textContent !== text) el.textContent = text; }
 function drawLabels() {
   const live = new Set<string>();
   for (const l of board.labels()) {
     let el = tags.get(l.key);
-    if (!el) { el = document.createElement('div'); el.className = l.kind; tags.set(l.key, el); $('labels').append(el); }
+    if (!el) { el = document.createElement('div'); tags.set(l.key, el); $('labels').append(el); }
     live.add(l.key);
-    if (el.textContent !== l.text) el.textContent = l.text;
-    spot.set(l.x, 0, l.z).project(camera);
+    setText(el, l.text);
+    const p = toScreen(l.x, 0, l.z);
     el.hidden = false;
-    el.style.transform = `translate(${((spot.x + 1) / 2) * innerWidth}px, ${((1 - spot.y) / 2) * innerHeight}px) translate(-50%, -50%)`;
+    el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
   }
   for (const [k, el] of tags) if (!live.has(k)) el.hidden = true;
+  setText($('level-name'), `Уровень ${board.level.id}`);
+  setText($('left'), `машин ${board.carsLeft}, людей ${board.peopleLeft}`);
 }
 
 let last = performance.now(), frames = 0, since = last;
@@ -158,33 +233,31 @@ function frame(time: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, Math.max(0, (time - last) / 1000));
   last = time;
-  board.update(dt);
+  board.update(dt * speed);
   renderer.render(scene, camera);
   drawLabels();
-  if (!shown && board.settled && board.status !== 'play') showEnd();
+  if (!shown && board.status !== 'play' && board.settled) showEnd();
   frames++;
   if (time - since > 500) {
-    $('fps').textContent = `${Math.round((frames * 1000) / (time - since))} к/с`;
+    setText($('fps'), `${Math.round((frames * 1000) / (time - since))} к/с`);
     frames = 0;
     since = time;
   }
 }
 
-addEventListener('resize', resize);
-resize();
-openLevel(Math.min(Math.max(1, saved.level), levels.length));
+addEventListener('resize', () => {
+  if (isWide() !== board.layout.wide) { view.zoom = 1; if (!shown) openLevel(board.level.id, board.taps); }
+  frameField();
+});
+openLevel(Math.min(Math.max(1, saved.level), levels.length), saved.taps);
 requestAnimationFrame(frame);
 
-// Для автотестов: где на экране находится машина
+// Для автотестов: состояние партии и место машины на экране
 Object.assign(window, {
   busGame: {
     get board() { return board; },
     open: openLevel,
-    stats: () => renderer.info.render,
-    screenOf(i: number) {
-      const v = board.level.vehicles[i], { lot } = board.layout;
-      spot.set(lot.x + v.x * lot.scale, 0.4, lot.z + v.y * lot.scale).project(camera);
-      return { x: ((spot.x + 1) / 2) * innerWidth, y: ((1 - spot.y) / 2) * innerHeight };
-    },
+    stats: () => ({ ...renderer.info.render }),
+    screenOf(i: number) { const p = board.position(i); return toScreen(p.x, 0.3, p.y); },
   },
 });

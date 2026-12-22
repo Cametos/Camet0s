@@ -1,53 +1,56 @@
 import { writeFileSync } from 'node:fs';
-import { tryLevel, winRate, type Recipe } from '../src/core/generator';
-import { createGame } from '../src/core/rules';
+import { crowdSize, depth, diagonalShare, playTime, tryLevel, winRate, type Pattern, type Recipe } from '../src/core/generator';
 import { rng } from '../src/core/random';
 import type { Level, ShapeName } from '../src/core/types';
 
-const road = (shape: ShapeName, capacity: number) => ({ shape, capacity });
+/** Уровень без ошибок и с ходом раз в три секунды должен длиться не меньше */
+const MINUTES = 10;
+
 const recipe = (
-  vehicles: number, colors: number, diagonals: boolean, lot: ShapeName,
-  roads: Recipe['roads'], group: number, target: number,
-): Recipe => ({ vehicles, colors, diagonals, lot, roads, stops: 4, group, target });
+  vehicles: number, colors: number, lot: ShapeName, pattern: Pattern,
+  figure: ShapeName, roads: number, stops: number, open: number, block: number,
+): Recipe => ({ vehicles, colors, lot, pattern, figure, roads, stops, open, block });
 
 const recipes: Recipe[] = [
-  recipe(6, 3, false, 'square', [road('circle', 16)], 4, 1),
-  recipe(9, 3, false, 'circle', [road('heart', 16)], 4, 1),
-  recipe(12, 4, true, 'circle', [road('diamond', 16)], 4, 0.95),
-  recipe(14, 4, true, 'diamond', [road('circle', 12), road('diamond', 12)], 4, 0.95),
-  recipe(17, 5, true, 'square', [road('camera', 16)], 4, 0.85),
-  recipe(20, 5, true, 'heart', [road('heart', 12), road('car', 12)], 3, 0.85),
-  recipe(23, 6, true, 'circle', [road('bus', 12), road('circle', 12)], 3, 0.75),
-  recipe(26, 6, true, 'diamond', [road('camera', 11), road('heart', 11)], 3, 0.6),
-  recipe(30, 7, true, 'square', [road('circle', 8), road('heart', 8), road('diamond', 8)], 3, 0.6),
-  recipe(34, 7, true, 'circle', [road('car', 8), road('camera', 8), road('bus', 8)], 3, 0.45),
+  recipe(110, 7, 'square', 'core', 'circle', 1, 5, 4, 4),
+  recipe(114, 7, 'circle', 'tilted', 'heart', 2, 5, 4, 5),
+  recipe(116, 7, 'diamond', 'halves', 'diamond', 2, 5, 3, 5),
+  recipe(118, 7, 'square', 'frame', 'camera', 2, 5, 4, 5),
+  recipe(120, 7, 'heart', 'tilted', 'car', 2, 5, 4, 4),
+  recipe(118, 8, 'circle', 'bands', 'bus', 3, 5, 5, 4),
+  recipe(122, 8, 'square', 'corners', 'heart', 2, 5, 5, 4),
+  recipe(116, 9, 'diamond', 'core', 'circle', 3, 5, 6, 3),
+  recipe(120, 9, 'circle', 'frame', 'camera', 3, 4, 4, 3),
+  recipe(124, 10, 'square', 'tilted', 'bus', 3, 4, 5, 3),
 ];
 
-const round = (n: number) => Math.round(n * 1000) / 1000;
-
-const levels = recipes.map((rec, i) => {
-  const r = rng(1000 + i);
-  const until = Date.now() + 5000;
+const made = recipes.map((base, i) => {
+  const r = rng(2000 + i);
+  const rec = { ...base };
   let best: { level: Level; score: number } | null = null;
-  let density = 0.56, misses = 0, found = 0;
-  // Число вариантов фиксировано, чтобы результат повторялся; часы только защищают от зависания.
-  for (let k = 0; k < 400 && found < 40; k++) {
-    if (Date.now() > until && best) { console.warn(`уровень ${i + 1}: остановлен по времени`); break; }
-    const level = tryLevel(r, i + 1, rec, density);
-    if (!level) { if (++misses % 6 === 0) density -= 0.02; continue; }
-    found++;
+  for (let k = 0, good = 0; good < 3; k++) {
+    if (k > 60) throw new Error(`уровень ${i + 1}: вариант не найден`);
+    const level = tryLevel(r, i + 1, rec);
+    if (!level) continue;
+    level.minutes = playTime(level) / 60;
+    if (level.minutes < MINUTES) { rec.vehicles += 4; continue; }
+    good++;
     level.winRate = winRate(level, r);
-    const blocked = createGame(level).blockers.filter((b) => b.length).length / rec.vehicles;
-    const score = Math.abs(level.winRate - rec.target) - blocked * 0.25;
-    if (!best || score < best.score) best = { level, score };
+    // Чем дальше уровень, тем охотнее берём запутанный вариант
+    const score = depth(level) + (1 - level.winRate) * (i / 9);
+    if (!best || score > best.score) best = { level, score };
   }
-  if (!best) throw new Error(`уровень ${i + 1}: вариант не найден`);
-  const { level } = best;
-  level.lotSize = round(level.lotSize);
-  for (const v of level.vehicles) { v.x = round(v.x); v.y = round(v.y); }
-  const people = level.roads.reduce((n, x) => n + x.people.length, 0);
-  console.log(`${level.id}: машин ${rec.vehicles}, людей ${people}, вариантов ${found}, плотность ${density.toFixed(2)}, победы ${Math.round(level.winRate * 100)}%`);
+  const { level } = best!;
+  level.minutes = Math.round(level.minutes * 10) / 10;
   return level;
+});
+
+// Первый уровень знакомит с одной дорогой, остальные идут от лёгких к трудным
+const levels = [made[0], ...made.slice(1).sort((a, b) => b.winRate - a.winRate || a.minutes - b.minutes)];
+levels.forEach((level, i) => {
+  level.id = i + 1;
+  console.log(`${level.id}: машин ${level.vehicles.length}, людей ${crowdSize(level)}, минут ${level.minutes}, заперто ${Math.round(depth(level) * 100)}%, `
+    + `диагональных ${Math.round(diagonalShare(level) * 100)}%, победы ${Math.round(level.winRate * 100)}%, ${level.figure}/${level.lot}`);
 });
 
 writeFileSync(new URL('../src/levels.json', import.meta.url), '[\n' + levels.map((l) => JSON.stringify(l)).join(',\n') + '\n]\n');

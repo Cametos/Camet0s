@@ -79,3 +79,11 @@ export function area(poly: Pt[]): number {
     return s + a.x * b.y - b.x * a.y;
   }, 0)) / 2;
 }
+
+/** Растянуть контур ровно до границ от -1 до 1 по обеим осям */
+export function normalized(name: ShapeName): Pt[] {
+  const p = outline(name);
+  const xs = p.map((q) => q.x), ys = p.map((q) => q.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  return p.map((q) => ({ x: ((q.x - x0) / (x1 - x0)) * 2 - 1, y: ((q.y - y0) / (y1 - y0)) * 2 - 1 }));
+}
