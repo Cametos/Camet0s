@@ -5,10 +5,11 @@ import { apply, harmless, pulled, repaint, replay, canLift, type Position, type 
 import { activeBlockers, boarded, canLeave, status, type Game, type State } from '../core/rules';
 import { RUN, Sim, type Bus } from '../core/sim';
 import { ABREAST, LENGTH, ROWS, WIDTH, type Level } from '../core/types';
+import { RoofNumber } from './digits';
 import { Effects } from './effects';
 import { openedStop, paintGround } from './ground';
 import { alongStop, driveIn, driveOut, figurePoint, layoutOf, STOP_ANGLE, TILT, Track, type Layout, type Pose } from './layout';
-import { COLORS, Fleet, HEIGHT as HEIGHTS } from './models';
+import { COLORS, Fleet, HEIGHT as HEIGHTS, ROOF } from './models';
 import { Crowd } from './people';
 import { Scenery } from './scenery';
 import { Barrier, Gull, Roller } from './stunts';
@@ -16,7 +17,7 @@ import type { SoundName } from './sound';
 import { themeOf } from './theme';
 
 /** До остановки не дольше секунды, даже из дальнего ряда */
-const SPEED = 24, LONGEST = 1, SHORTEST = 0.6, SHOULDER = 0.47, JOIN = 0.6, STAGGER = 0.07;
+const SPEED = 24, LONGEST = 1, SHORTEST = 0.6, SHOULDER = 0.56, JOIN = 0.6, STAGGER = 0.07;
 
 interface Drive { bus: Bus; into: Track; out: Track; puffAt: number; stopped: boolean; cheered: boolean }
 interface Bump { car: number; other: number; distance: number; at: number; hitAt: number; hit: boolean }
@@ -28,8 +29,6 @@ const GRAB = 0.95, DROP = 2.75, AWAY = 1.1;
 const ROLL = 1.5;
 
 export type TapResult = 'sent' | 'blocked' | 'full' | 'none';
-/** Число на крыше: скольких людей машине ещё не хватает */
-export interface Label { key: string; missing: number; x: number; y: number; z: number }
 const ease = (t: number) => t * t * (3 - 2 * t);
 /** Трогается с места без рывка, тормозит дольше, чем разгоняется */
 const glide = (t: number) => ease(1 - (1 - t) ** 1.35);
@@ -64,6 +63,9 @@ export class Board {
   /** Цветные площадки под машинами: видно, какой цвет сейчас забирают */
   private pads: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[];
 
+  /** Числа на крышах: скольких людей машине ещё не хватает */
+  private numbers: RoofNumber[];
+
   private gull: { model: Gull; car: number; at: number } | null = null;
   private roller: { model: Roller; colors: number[]; at: number; done: Set<number> } | null = null;
   private newStop: ReturnType<typeof openedStop> | null = null;
@@ -89,6 +91,8 @@ export class Board {
       pad.position.set(p.x, 0.02, p.y);
       return pad;
     });
+    this.numbers = this.pads.map(() => new RoofNumber());
+    for (const n of this.numbers) this.scene.add(n.mesh);
     this.fleet = new Fleet(level.vehicles);
     this.scene.add(this.ground, this.scenery.group, ...this.pads, this.fleet.group, this.crowd.shadow, this.crowd.mesh, this.effects.mesh);
     if (level.roads > 1) this.barriers = this.layout.roads.map((road) => new Barrier(road[0]));
@@ -296,6 +300,7 @@ export class Board {
     this.moveStunts();
     this.moveCrowd(dt);
     this.movePads(real);
+    this.moveNumbers(real);
     this.effects.update(real);
   }
 
@@ -484,11 +489,14 @@ export class Board {
     return this.runners.reduce((n, r) => (r.bus === bus ? n + ABREAST - r.seated : n), bus.left * ABREAST);
   }
 
-  labels(): Label[] {
-    return this.sim.buses.filter((b) => this.sim.clock >= b.arriveAt && this.sim.clock < b.leaveAt).map((b) => {
-      const { x, y: z } = alongStop(this.layout.stops[b.stop], -0.6);
-      return { key: `s${b.stop}`, missing: this.missing(b), x, y: HEIGHTS[this.level.vehicles[b.vehicle].kind] * this.layout.lot.scale, z };
-    }).filter((l) => l.missing > 0);
+  private moveNumbers(dt: number) {
+    const { scale } = this.layout.lot, t = this.sim.clock;
+    this.numbers.forEach((number, stop) => {
+      const b = this.sim.buses.find((q) => q.stop === stop && t >= q.arriveAt && t < q.leaveAt);
+      if (!b) { number.hide(); return; }
+      const { kind } = this.level.vehicles[b.vehicle], { x, y } = alongStop(this.layout.stops[stop], ROOF[kind] * scale);
+      number.show(this.missing(b), x, (HEIGHTS[kind] + 0.03) * scale, y, TILT, 1.42 * scale, dt);
+    });
   }
 
   private movePads(dt: number) {
@@ -505,7 +513,7 @@ export class Board {
       material.map?.dispose(); material.dispose(); geometry.dispose();
     });
     for (const s of [this.gull, this.roller]) s?.model.dispose();
-    for (const b of this.barriers) b.dispose();
+    for (const b of [...this.barriers, ...this.numbers]) b.dispose();
     if (this.newStop) { this.newStop.geometry.dispose(); this.newStop.material.map?.dispose(); this.newStop.material.dispose(); }
     this.fleet.dispose(); this.crowd.dispose(); this.effects.dispose(); this.scenery.dispose();
     for (const pad of this.pads) { pad.geometry.dispose(); pad.material.dispose(); }

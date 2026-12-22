@@ -25,7 +25,7 @@ let player: Player = players.current!;
 const save = () => players.save();
 
 /** Видна в меню уровней: по ней понятно, не открыта ли старая копия */
-const VERSION = 14;
+const VERSION = 15;
 
 const canvas = $<HTMLCanvasElement>('scene');
 // На телефонах аппаратное сглаживание почти бесплатно. Встроенной графике компьютера оно стоит
@@ -52,7 +52,7 @@ const FINALE = 4;
 
 /** Приближение: зум и сдвиг в долях от полного вида */
 const view = { zoom: 1, x: 0, y: 0 };
-const BAR = 62, BONUS_BAR = 86;
+const BAR = 48, BONUS_BAR = 84;
 /** Размер игрового поля на странице: на компьютере это вертикальная колонка 9:16 */
 const box = { w: 1, h: 1 };
 
@@ -99,6 +99,10 @@ function openLevel(id: number, taps: Step[] = []) {
   document.querySelectorAll('dialog').forEach((d) => d.close());
   frameField();
   drawBonuses();
+  // Кнопки въезжают в начале каждого уровня
+  $('game').classList.remove('enter');
+  void $('game').offsetWidth;
+  $('game').classList.add('enter');
   if (id === 1 && !board.taps.length) { board.hint(board.level.solution[0]); hint('Нажмите на машину, перед которой свободно'); }
 }
 
@@ -253,13 +257,6 @@ canvas.addEventListener('pointerup', (e) => {
 canvas.addEventListener('pointercancel', (e) => fingers.delete(e.pointerId));
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 
-const dialog = (id: string) => $<HTMLDialogElement>(id);
-const show = (id: string) => { if (!dialog(id).open) dialog(id).showModal(); };
-/** Окна, из которых нельзя выйти клавишей Esc: в них нужно выбрать */
-for (const id of ['won', 'stuck', 'hello']) dialog(id).addEventListener('cancel', (e) => { if (id !== 'hello' || !player) e.preventDefault(); });
-all('[data-icon]').forEach((el) => { el.innerHTML = icon(el.dataset.icon as IconName); });
-document.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('button')) sound.play('tap'); });
-
 function el(tag: string, className = '', text = '') {
   const node = document.createElement(tag);
   node.className = className;
@@ -267,8 +264,60 @@ function el(tag: string, className = '', text = '') {
   return node;
 }
 
+const dialog = (id: string) => $<HTMLDialogElement>(id);
+/** Окно устроено как автобус: крыша с названием маршрута, салон с содержимым, бампер и колёса */
+for (const d of document.querySelectorAll('dialog')) {
+  const head = el('div', 'head'), body = el('div', 'body'), title = d.querySelector('h2')!, foot = d.querySelector('.foot');
+  body.append(...d.childNodes);
+  head.append(title);
+  if (d.dataset.x !== undefined) {
+    const x = el('button', 'x') as HTMLButtonElement;
+    x.type = 'button';
+    x.ariaLabel = 'Закрыть';
+    x.dataset.close = '';
+    if (d.id === 'hello') x.id = 'hello-close';
+    head.append(x);
+    // Касание мимо окна тоже закрывает его
+    d.addEventListener('click', (e) => { if (e.target === d && !x.hidden) d.close(); });
+  }
+  d.append(head, body, ...(foot ? [foot] : []), el('i', 'wheel'), el('i', 'wheel right'));
+}
+const show = (id: string) => {
+  const d = dialog(id);
+  if (d.open) return;
+  d.showModal();
+  d.querySelector('.body')!.scrollTop = 0;
+  // Строчки выезжают по очереди только при открытии, а не при каждом обновлении списка
+  d.classList.add('fresh');
+  window.setTimeout(() => d.classList.remove('fresh'), 1100);
+};
+/** Окна, из которых нельзя выйти клавишей Esc: в них нужно выбрать */
+for (const id of ['won', 'stuck', 'hello']) dialog(id).addEventListener('cancel', (e) => { if (id !== 'hello' || !player) e.preventDefault(); });
+all('[data-icon]').forEach((el) => { el.innerHTML = icon(el.dataset.icon as IconName); });
+document.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('button')) sound.play('tap'); });
+
+
+const CALM = matchMedia('(prefers-reduced-motion: reduce)');
+/** Числа в кошельке докручиваются до новых, а не прыгают */
+const purse = { coins: -1, gems: -1 };
+let rolling = 0;
 function drawMoney() {
-  for (const [key, value] of [['coins', player.coins], ['gems', player.gems]] as const) all(`[data-${key}]`).forEach((n) => setText(n, String(value)));
+  const from = { ...purse }, to = { coins: player.coins, gems: player.gems }, start = performance.now();
+  const put = (coins: number, gems: number) => {
+    Object.assign(purse, { coins, gems });
+    all('[data-coins]').forEach((n) => setText(n, String(coins)));
+    all('[data-gems]').forEach((n) => setText(n, String(gems)));
+  };
+  cancelAnimationFrame(rolling);
+  if (from.coins < 0 || CALM.matches) put(to.coins, to.gems);
+  else {
+    const roll = () => {
+      const f = Math.min(1, (performance.now() - start) / 600), k = 1 - (1 - f) ** 3;
+      put(Math.round(from.coins + (to.coins - from.coins) * k), Math.round(from.gems + (to.gems - from.gems) * k));
+      if (f < 1) rolling = requestAnimationFrame(roll);
+    };
+    roll();
+  }
   $('wallet').ariaLabel = `Монеты: ${player.coins}, алмазы: ${player.gems}. Открыть магазин`;
 }
 function bumpMoney() {
@@ -276,6 +325,23 @@ function bumpMoney() {
   $('wallet').classList.remove('bump');
   void $('wallet').offsetWidth;
   $('wallet').classList.add('bump');
+}
+/** Монеты, алмазы и звёзды летят из середины экрана к своему счётчику */
+function flyPrize(list: [IconName, number][]) {
+  if (CALM.matches) return;
+  const game = $('game').getBoundingClientRect(), x0 = game.width / 2, y0 = game.height * 0.45;
+  let k = 0;
+  for (const [name, n] of list) for (let i = 0; i < Math.min(8, n); i++) {
+    const goal = $(name === 'star' ? 'pass-open' : 'wallet').getBoundingClientRect(), a = Math.random() * Math.PI * 2, d = 40 + Math.random() * 50;
+    const x1 = goal.left - game.left + (name === 'gem' ? goal.width * 0.6 : 22), y1 = goal.top - game.top + goal.height / 2, node = el('i', 'fly');
+    node.innerHTML = icon(name);
+    $('game').append(node);
+    node.animate([
+      { transform: `translate(${x0}px, ${y0}px) scale(0)` },
+      { transform: `translate(${x0 + Math.cos(a) * d}px, ${y0 + Math.sin(a) * d}px) scale(1.15)`, offset: 0.35, easing: 'cubic-bezier(.6, 0, .8, .5)' },
+      { transform: `translate(${x1}px, ${y1}px) scale(.6)` },
+    ], { duration: 850, delay: 45 * k++, easing: 'cubic-bezier(.2, .8, .4, 1)', fill: 'both' }).finished.then(() => node.remove(), () => node.remove());
+  }
 }
 
 const bonusButtons = new Map(BONUSES.map((id) => {
@@ -345,7 +411,6 @@ function openShop(wanted?: BonusId) {
   drawMoney();
   drawGoods(wanted);
   show('shop');
-  if (!wanted) dialog('shop').scrollTop = 0;
 }
 
 // Подарок дня
@@ -370,6 +435,7 @@ $('gift-take').addEventListener('click', () => {
   save();
   drawBonuses();
   bumpMoney();
+  flyPrize([['coin', prize.coins ?? 0], ['gem', prize.gems ?? 0]]);
 });
 
 // Battle Pass
@@ -442,7 +508,6 @@ function openPass() {
   setText($('pass-note'), '');
   drawPass();
   show('pass');
-  dialog('pass').scrollTop = 0;
 }
 $('pass-open').addEventListener('click', openPass);
 $('gold-buy').addEventListener('click', () => {
@@ -531,7 +596,8 @@ fromPause('open-levels', () => {
     b.type = 'button';
     b.textContent = String(l.id);
     b.className = player.done.includes(l.id) ? 'done' : '';
-    b.ariaLabel = `Уровень ${l.id}${b.className ? ', пройден' : ''}`;
+    b.dataset.theme = String(Math.floor((l.id - 1) / 5) % 4);
+    b.ariaLabel = `Уровень ${l.id}${player.done.includes(l.id) ? ', пройден' : ''}`;
     if (l.id === board.level.id) b.setAttribute('aria-current', 'true');
     b.addEventListener('click', () => {
       if (l.id === board.level.id) dialog('levels').close();
@@ -545,10 +611,11 @@ fromPause('open-levels', () => {
 all('[data-restart]').forEach((b) => b.addEventListener('click', () => openLevel(board.level.id)));
 all('[data-back]').forEach((b) => b.addEventListener('click', goBack));
 all('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog')!.close()));
-$('next').addEventListener('click', () => { openLevel((board.level.id % levels.length) + 1); greet(); });
+let earned: [IconName, number][] = [];
+$('next').addEventListener('click', () => { openLevel((board.level.id % levels.length) + 1); flyPrize(earned); greet(); });
 function showSound() {
   $('sound').setAttribute('aria-pressed', String(sound.on));
-  setText($('sound'), sound.on ? 'Звук включён' : 'Звук выключен');
+  setText($('sound').querySelector('span')!, sound.on ? 'Звук' : 'Без звука');
 }
 showSound();
 $('sound').addEventListener('click', () => {
@@ -585,6 +652,7 @@ function showEnd() {
     passMeter(meter);
     $('won-pass').replaceChildren(meter, ...done.map((t) => el('small', '', `Задание выполнено: ${TASK_TEXT[t.id](t.goal)}`)));
     drawPassButton();
+    earned = [['coin', prize.coins ?? 0], ['gem', prize.gems ?? 0], ['star', stars]];
     burst(document.querySelector<HTMLElement>('#won .burst')!);
     window.setTimeout(() => sound.play('coin'), 750);
   } else {
@@ -610,31 +678,20 @@ function showEnd() {
 /** Разлёт цветных кусочков вокруг кубка */
 function burst(at: HTMLElement) {
   at.querySelectorAll('b').forEach((b) => b.remove());
-  for (let i = 0; i < 22; i++) {
-    const b = el('b'), a = (i / 22) * Math.PI * 2, d = 70 + Math.random() * 70;
+  for (let i = 0; i < 34; i++) {
+    const b = el('b'), a = (i / 34) * Math.PI * 2, d = 80 + Math.random() * 100;
     b.style.cssText = `background:${COLORS[i % COLORS.length]};--x:${Math.cos(a) * d}px;--y:${Math.sin(a) * d * 0.8}px`;
     at.append(b);
   }
 }
 
-const tags = new Map<string, HTMLDivElement>(), spot = new THREE.Vector3();
+const spot = new THREE.Vector3();
 const toScreen = (x: number, y: number, z: number) => {
   spot.set(x, y, z).project(camera);
   return { x: ((spot.x + 1) / 2) * box.w, y: ((1 - spot.y) / 2) * box.h };
 };
 function setText(el: HTMLElement, text: string) { if (el.textContent !== text) el.textContent = text; }
 function drawLabels() {
-  const live = new Set<string>();
-  for (const l of board.labels()) {
-    let el = tags.get(l.key);
-    if (!el) { el = document.createElement('div'); tags.set(l.key, el); $('labels').append(el); }
-    live.add(l.key);
-    setText(el, String(l.missing));
-    const p = toScreen(l.x, l.y, l.z);
-    el.hidden = false;
-    el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
-  }
-  for (const [k, el] of tags) if (!live.has(k)) el.hidden = true;
   const target = board.hintedCar;
   $('finger').hidden = target < 0;
   if (target >= 0) {

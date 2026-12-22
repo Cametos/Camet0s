@@ -5,8 +5,8 @@ import type { Level, ShapeName } from '../core/types';
 import { ROAD_WIDTH, TILT, type Layout } from './layout';
 import type { Theme } from './theme';
 
-const PX = 72, PAD = { top: 4, side: 3.2, bottom: 0.6 };
-const ASPHALT = '#69718a', LINE = '#f4f7fb', CURB = '#ffffff', PAVING = '#e4e7ee';
+const PX = 72, PAD = { top: 4, side: 3.2, bottom: 4 };
+const ASPHALT = '#626b8a', LINE = '#f4f7fb', CURB = '#ffffff', PAVING = '#e4e7ee';
 const EMBLEM: Record<ShapeName, string> = {
   circle: '#58bfe8', heart: '#ff7d99', diamond: '#ffc22e', camera: '#8c9ff5', car: '#ff9a5c', bus: '#ffcf3f', square: '#b69af0',
 };
@@ -44,6 +44,25 @@ export function paintGround(level: Level, l: Layout, theme: Theme, shadows: (c: 
     for (let k = 0; k < 4; k++) dot(x + Math.cos(k * 1.57) * 0.05, z + Math.sin(k * 1.57) * 0.05, 0.04, color);
   }
 
+  // Пучки травы
+  c.lineCap = 'round';
+  for (let i = 0; i < 260; i++) {
+    const x = x0 + r() * W, z = z0 + r() * H * 0.45;
+    c.beginPath();
+    for (const d of [-0.07, 0, 0.07]) { c.moveTo(x + d * 0.5, z); c.lineTo(x + d, z - 0.12 - (d ? 0 : 0.04)); }
+    stroke(i % 3 ? theme.edge : theme.flowers[0], 0.028);
+  }
+  /** Мелкое зерно, чтобы большие ровные поверхности не выглядели пластиком */
+  const grain = (ax: number, az: number, w: number, h: number, n: number) => {
+    for (let i = 0; i < n; i++) { c.fillStyle = i % 2 ? 'rgb(255 255 255 / .07)' : 'rgb(22 28 56 / .09)'; const s = 0.03 + r() * 0.05; c.fillRect(ax + r() * w, az + r() * h, s, s); }
+  };
+  /** Переход от тени к свету по вертикали */
+  const fade = (ax: number, az: number, w: number, h: number, from: string, to: string) => {
+    const g = c.createLinearGradient(0, az, 0, az + h);
+    g.addColorStop(0, from); g.addColorStop(1, to);
+    c.fillStyle = g; c.fillRect(ax, az, w, h);
+  };
+
   // Проезд с остановками, перед ним тротуар
   const top = l.outZ - 0.55, bottom = l.laneZ + 0.58;
   rect(x0, top - 0.78, x1 - x0, 0.78, PAVING);
@@ -51,8 +70,20 @@ export function paintGround(level: Level, l: Layout, theme: Theme, shadows: (c: 
   rect(x0, top - 0.1, x1 - x0, 0.1, CURB);
   rect(x0, top, x1 - x0, bottom - top, ASPHALT);
 
-  // Большая светлая стоянка
+  grain(x0, top, W, bottom - top, 1500);
+  // Бордюр отбрасывает на асфальт короткую тень
+  fade(x0, top, W, 0.3, 'rgb(20 26 52 / .3)', 'rgb(20 26 52 / 0)');
+  fade(x0, bottom - 0.5, W, 0.5, 'rgb(255 255 255 / 0)', 'rgb(255 255 255 / .1)');
+
+  // Большая светлая стоянка из плит чуть разного оттенка
   rect(x0, bottom, W, z1 - bottom, theme.lot);
+  for (let i = -5; i <= 4; i++) for (let k = -5; k <= 4; k++) {
+    c.fillStyle = r() < 0.5 ? `rgb(255 255 255 / ${r() * 0.17})` : `rgb(40 50 90 / ${r() * 0.055})`;
+    const z = Math.max(bottom, lot.z + k * 3.1);
+    c.fillRect(lot.x + i * 3.1, z, 3.1, Math.max(0, lot.z + (k + 1) * 3.1 - z));
+  }
+  grain(x0, bottom, W, z1 - bottom, 1600);
+  fade(x0, bottom, W, 0.35, 'rgb(20 26 52 / .16)', 'rgb(20 26 52 / 0)');
   for (let k = -4; k <= 4; k++) {
     const x = lot.x + k * 3.1, z = lot.z + k * 3.1;
     if (x > x0) rect(x, bottom, 0.03, z1 - bottom, theme.seam);
@@ -70,10 +101,16 @@ export function paintGround(level: Level, l: Layout, theme: Theme, shadows: (c: 
     trace([gate, { x: gate.x, y: top + 0.02 }], false); stroke(color, ROAD_WIDTH + extra);
     c.lineCap = 'round';
   }
+  // Асфальт фигуры светлее посередине, где его разгладили шаги
+  trace(path); stroke('rgb(255 255 255 / .045)', ROAD_WIDTH * 0.62); stroke('rgb(255 255 255 / .045)', ROAD_WIDTH * 0.32);
   // Островок повторяет форму фигуры
-  trace(normalized(level.figure).map((p) => ({ x: center.x + p.x * 1.72, y: center.y + p.y * 0.76 })));
+  trace(normalized(level.figure).map((p) => ({ x: center.x + p.x * 1.6, y: center.y + p.y * 0.66 })));
   stroke(theme.edge, 0.44); stroke(CURB, 0.28);
   c.fillStyle = EMBLEM[level.figure]; c.fill();
+  // Свет сверху, тень снизу: островок кажется выпуклым
+  c.save(); c.clip();
+  fade(center.x - 3, center.y - 1, 6, 2, 'rgb(255 255 255 / .38)', 'rgb(40 20 80 / .16)');
+  c.restore();
   decorate(c, level.figure, center);
 
   // Зебра через проезд ведёт от прохода к остановкам

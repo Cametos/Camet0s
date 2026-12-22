@@ -8,9 +8,9 @@ import type { Level, ShapeName } from '../src/core/types';
  * идёт передышка. С пятого уровня нажимать наугад уже не выйдет.
  */
 const CARS = [
-  4, 9, 15, 20, 25, 30, 27, 34, 36, 40,
-  30, 38, 42, 36, 45, 34, 42, 45, 40, 46,
-  38, 44, 46, 42, 48, 44, 46, 48, 45, 48,
+  4, 9, 15, 20, 25, 28, 26, 31, 33, 36,
+  28, 34, 37, 33, 38, 31, 36, 38, 35, 40,
+  34, 37, 39, 36, 38, 36, 38, 40, 37, 40,
 ];
 /** Как часто выигрывает внимательный игрок с редкими ошибками: к концу игры примерно две партии из трёх */
 const skill = (i: number) => Math.max(0.65, 1 - Math.max(0, i - 4) * 0.02);
@@ -24,7 +24,7 @@ const FIGURES: ShapeName[] = ['circle', 'heart', 'square', 'diamond', 'camera', 
 /** Ромб и сердце вмещают меньше, поэтому крупным уровням достаются квадрат и круг */
 const lotOf = (i: number): ShapeName => {
   const lot = i < 2 ? 'square' : LOTS[i % LOTS.length];
-  return (lot === 'diamond' && CARS[i] > 22) || (lot === 'heart' && CARS[i] > 28) || CARS[i] > 38 ? 'square' : lot;
+  return (lot === 'diamond' && CARS[i] > 18) || (lot === 'heart' && CARS[i] > 24) || CARS[i] > 32 ? 'square' : lot;
 };
 
 const recipe = (i: number): Recipe => ({
@@ -46,7 +46,7 @@ const levels = CARS.map((_, i) => {
     const level = tryLevel(r, i + 1, rec);
     if (!level || diagonalShare(level) < 0.2) continue;
     level.winRate = winRate(level, r, 40);
-    if (level.winRate < skill(i) - 0.15) continue;
+    if (level.winRate < skill(i) - (i < 20 ? 0.15 : 0.18)) continue;
     good++;
     const random = winRate(level, r, 40, 1);
     const score = depth(level) * (i < 3 ? -1 : 0.5) - Math.abs(random - luck(i)) * 4 - Math.abs(level.winRate - skill(i)) * 2;

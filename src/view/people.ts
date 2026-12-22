@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Outfit } from '../pass';
 import { COLORS } from './models';
+import { rim } from './light';
 import { SHADOW, shadowMesh } from './shadows';
 
 /** Часть тела: оттенок общего цвета и размах шага (0 для неподвижных частей) */
@@ -19,7 +20,7 @@ function part(g: THREE.BufferGeometry, shade: (y: number) => number, swing = 0, 
 }
 
 /** Во сколько раз человечек шире и выше исходной модели */
-const SIZE = 1.2, TALL = 2.25;
+const SIZE = 1.46, TALL = 2.75;
 /** Голова вытягивается меньше тела, иначе она станет яйцом */
 const HEAD = 0.66, HEAD_Y = 0.55;
 
@@ -87,6 +88,7 @@ export class Crowd {
   private material() {
     const material = new THREE.MeshLambertMaterial({ vertexColors: true });
     material.onBeforeCompile = (shader) => {
+      rim(shader, 0.32);
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float limb;\nattribute vec2 motion;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.x += motion.x * limb;\ntransformed.y *= 1.0 + motion.y;');

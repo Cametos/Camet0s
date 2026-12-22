@@ -7,18 +7,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Автобусы">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Rubik:wght@500;700;800&display=swap">
 </head>
 <body>
 <main id="game">
 <canvas id="scene" aria-label="Игровое поле"></canvas>
-<div id="labels" aria-hidden="true"></div>
 <header>
   <button id="pause-open" type="button" aria-label="Пауза"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1.800" fill="currentColor"/><rect x="14" y="4" width="5" height="16" rx="1.800" fill="currentColor"/></svg></button>
   <b id="level-name"></b>
   <div>
     <button id="fast" type="button" aria-label="Скорость ×1, нажмите, чтобы сменить">×1</button>
-    <button id="wallet" type="button" aria-label="Магазин"><i data-icon="coin"></i><span data-coins></span><i data-icon="gem"></i><span data-gems></span></button>
+    <button id="wallet" type="button" aria-label="Магазин"><i data-icon="coin"></i><span data-coins></span><i data-icon="gem"></i><span data-gems></span><em aria-hidden="true">+</em></button>
   </div>
 </header>
 <button id="pass-open" type="button"><i data-icon="star"></i><b class="count" hidden></b></button>
@@ -29,33 +28,33 @@
 <nav id="bonuses" aria-label="Бонусы"></nav>
 </main>
 
-<dialog id="hello"><h2>Как вас зовут?</h2><p>Под этим именем сохранятся уровни, монеты и бонусы.</p>
+<dialog id="hello" data-x><h2>Как вас зовут?</h2><p>Под этим именем сохранятся уровни, монеты и бонусы.</p>
 <div id="hello-form"><input id="hello-name" type="text" maxlength="16" required autocomplete="nickname" placeholder="Имя" aria-label="Имя"><button type="button" class="main">Играть</button></div>
-<div id="hello-names"></div><button id="hello-close" type="button" data-close>Отмена</button></dialog>
+<div id="hello-names"></div></dialog>
 
-<dialog id="pause"><h2>Пауза</h2><p id="pause-who"></p>
+<dialog id="pause" data-x><h2>Пауза</h2><p id="pause-who"></p>
 <button type="button" class="main" data-close>Продолжить</button>
 <button type="button" class="warm" id="restart">Начать заново</button>
-<div class="pair"><button type="button" id="open-levels">Уровни</button><button type="button" id="open-shop">Магазин</button></div>
-<div class="pair"><button type="button" id="open-gift">Подарок дня</button><button id="sound" type="button" aria-pressed="true"></button></div>
-<button type="button" id="open-pass">Battle Pass</button>
+<div class="pair"><button type="button" id="open-levels"><i data-icon="map"></i>Уровни</button><button type="button" id="open-shop"><i data-icon="bag"></i>Магазин</button></div>
+<div class="pair"><button type="button" id="open-gift"><i data-icon="gift"></i>Подарок дня</button><button id="sound" type="button" aria-pressed="true"><i data-icon="sound"></i><span></span></button></div>
+<button type="button" id="open-pass"><i data-icon="star"></i>Battle Pass</button>
 <button type="button" class="quiet" id="open-hello">Сменить игрока</button></dialog>
 
-<dialog id="won"><div class="burst"><i data-icon="cup"></i></div><h2>Уровень пройден!</h2><p id="won-text"></p><div id="won-prize" class="prize"></div><div id="won-pass"></div><button id="next" type="button" class="main">Дальше</button><button type="button" data-restart>Сыграть ещё раз</button></dialog>
+<dialog id="won"><div class="burst"><u></u><i data-icon="cup"></i></div><h2>Уровень пройден!</h2><p id="won-text"></p><div id="won-prize" class="prize"></div><div id="won-pass"></div><button id="next" type="button" class="main">Дальше</button><button type="button" data-restart>Сыграть ещё раз</button></dialog>
 <dialog id="stuck"><h2>Тупик</h2><p>Все остановки заняты, и никто не может сесть. Вернуть ход можно бесплатно.</p><button type="button" class="main" data-back>Вернуться к удачному ходу</button><div id="rescue"></div><button type="button" data-restart>Начать заново</button></dialog>
-<dialog id="again"><h2>Начать заново?</h2><p>Ходы и бонусы, потраченные на этом уровне, пропадут.</p><button type="button" class="warm" data-restart>Начать заново</button><button type="button" data-close>Играть дальше</button></dialog>
-<dialog id="levels"><h2>Уровни</h2><div id="level-list"></div><label><input id="show-fps" type="checkbox"> Показывать кадры в секунду</label><p id="about"></p><p id="slow-device" hidden>Сейчас устройство само даёт игре только 30 кадров в секунду. Чаще всего так работает режим энергосбережения: выключите его и откройте уровень заново.</p><button type="button" class="main" data-close>Закрыть</button></dialog>
-<dialog id="shop"><h2>Магазин</h2><p class="money"><i data-icon="coin"></i><b data-coins></b><i data-icon="gem"></i><b data-gems></b></p><p id="shop-note" role="status"></p><div id="goods"></div><button type="button" class="main" data-close>Закрыть</button></dialog>
-<dialog id="gift"><h2>Подарок дня</h2><p id="gift-text"></p><div id="days"></div><button type="button" class="main" id="gift-take">Забрать</button></dialog>
-<dialog id="pass"><h2>Battle Pass</h2><p id="pass-season"></p>
+<dialog id="again" data-x><h2>Начать заново?</h2><p>Ходы и бонусы, потраченные на этом уровне, пропадут.</p><button type="button" class="warm" data-restart>Начать заново</button><button type="button" data-close>Играть дальше</button></dialog>
+<dialog id="levels" data-x><h2>Уровни</h2><div id="level-list"></div><label><input id="show-fps" type="checkbox"> Показывать кадры в секунду</label><p id="about"></p><p id="slow-device" hidden>Сейчас устройство само даёт игре только 30 кадров в секунду. Чаще всего так работает режим энергосбережения: выключите его и откройте уровень заново.</p></dialog>
+<dialog id="shop" data-x><h2>Магазин</h2><p class="money"><i data-icon="coin"></i><b data-coins></b><i data-icon="gem"></i><b data-gems></b></p><p id="shop-note" role="status"></p><div id="goods"></div></dialog>
+<dialog id="gift" data-x><h2>Подарок дня</h2><p id="gift-text"></p><div id="days"></div><button type="button" class="main" id="gift-take">Забрать</button></dialog>
+<dialog id="pass" data-x><h2>Battle Pass</h2><p id="pass-season"></p>
 <div class="meter big" id="pass-meter"></div>
 <h3>Задания на сегодня</h3><div id="tasks"></div>
 <div id="outfits"></div>
 <div id="gold-offer"><i data-icon="crown"></i><div><b>Золотая дорожка</b><small>Второй подарок на каждой ступени и короны в конце</small></div><button type="button" id="gold-buy"></button></div><p id="pass-note" role="status"></p>
 <div class="track-head"><span>Бесплатно</span><i></i><span>Золотая</span></div><ol id="track"></ol>
-<div class="foot"><button type="button" class="warm" id="pass-claim"></button><button type="button" class="main" data-close>Закрыть</button></div></dialog>
-<dialog id="got"><h2>Награды!</h2><div id="got-list" class="prize"></div><p id="got-text"></p><button type="button" class="main" data-close>Отлично</button></dialog>
-<dialog id="fresh"><h2 id="fresh-title"></h2><div id="fresh-list"></div><button type="button" class="main" data-close>Забрать</button></dialog>
+<div class="foot"><button type="button" class="warm" id="pass-claim"></button></div></dialog>
+<dialog id="got" data-x><h2>Награды!</h2><div id="got-list" class="prize"></div><p id="got-text"></p><button type="button" class="main" data-close>Отлично</button></dialog>
+<dialog id="fresh" data-x><h2 id="fresh-title"></h2><div id="fresh-list"></div><button type="button" class="main" data-close>Забрать</button></dialog>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

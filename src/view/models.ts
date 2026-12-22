@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { KINDS, LENGTH, type Kind, type Vehicle } from '../core/types';
-import { SHADOW, shadowMesh } from './shadows';
+import { glossy } from './light';
+import { contactMesh, SHADOW, shadowMesh } from './shadows';
 
 /** Красный, синий, жёлтый, зелёный, фиолетовый, оранжевый, розовый, бирюзовый, салатовый, бордовый */
 export const COLORS = ['#ee2b35', '#2467ee', '#ffcb05', '#0f9a4a', '#8a35e0', '#ff7a12', '#ff7fc8', '#17c9c4', '#a6e01e', '#84143a'];
@@ -105,9 +106,9 @@ function model(kind: Kind) {
     for (const side of [-1, 1]) chrome(side * (L + 0.005), 0.27, 0, 0.09, 0.09, H * 2.02);
     chrome(L - 0.005, 0.44, 0, 0.05, 0.15, 0.36);
     for (const z of [-0.12, -0.04, 0.04, 0.12]) dark.push(tone(new THREE.BoxGeometry(0.02, 0.11, 0.03).translate(L + 0.025, 0.44, z), GLASS));
-    light.push(tone(shell(-L * 0.17 - 0.13, -L * 0.17 + 0.13, 1.03, [[-L, 1.24], [L, 1.24]], 0.3, { soft: 6, ends: 8, steps: 5, ring: 10 }), '#ffd21f'));
     lamps(0.45, 0.48, 0.2);
-    mark = arrow(L * 0.65, 0.632, 0.54);
+    // Табличка прячется вместе со стрелкой: на остановке на её месте лежит число
+    mark = mergeGeometries([tone(shell(-L * 0.17 - 0.13, -L * 0.17 + 0.13, 1.03, [[-L, 1.24], [L, 1.24]], 0.3, { soft: 6, ends: 8, steps: 5, ring: 10 }), '#ffd21f'), tone(arrow(L * 0.65, 0.632, 0.54), WHITE)]);
   } else if (kind === 1) {
     // Минивэн: короткий капот, ровная длинная крыша с рейлингами
     wheels(L * 0.62, 0.21);
@@ -141,7 +142,7 @@ function model(kind: Kind) {
     lamps(0.48, 0.84, 0.34);
     mark = arrow(0, 1.543, 1.35);
   }
-  return [mergeGeometries(paint), mergeGeometries(dark), mergeGeometries(light), tone(mark, WHITE)];
+  return [mergeGeometries(paint), mergeGeometries(dark), mergeGeometries(light), kind === 0 ? mark : tone(mark, WHITE)];
 }
 
 /** Надпись на табличке такси */
@@ -169,11 +170,15 @@ const ARROW = 3, PARKED_WIDER = 0.3;
 const TRACE = 6;
 /** Высота крыши, от неё зависит длина тени */
 export const HEIGHT = [1.05, 1.25, 1.43, 1.53];
+/** Середина крыши: сюда ложится число */
+export const ROOF = KINDS.map((k) => [-0.17, -0.24, -0.14, 0][k] * (LENGTH[k] / 2 - 0.04));
 
 /** Все машины одного вида рисуются несколькими вызовами, сколько бы их ни было */
 export class Fleet {
   readonly group = new THREE.Group();
   private shadow: THREE.InstancedMesh;
+  /** Мягкое затемнение прямо под кузовом */
+  private contact: THREE.InstancedMesh;
   private meshes = new Map<Kind, THREE.InstancedMesh[]>();
   private slot: { kind: Kind; n: number; color: THREE.Color }[];
   private m = new THREE.Matrix4();
@@ -192,8 +197,8 @@ export class Fleet {
     for (const kind of KINDS) {
       if (!count[kind]) continue;
       const materials = [
-        new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 45, specular: '#4d4d4d' }),
-        new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 70, specular: '#7d88b5' }),
+        glossy(new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 60, specular: '#5a5a5a' }), 0.3),
+        glossy(new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 90, specular: '#8d98c5' }), 0.6),
         new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
         new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
       ];
@@ -208,7 +213,8 @@ export class Fleet {
       this.meshes.set(kind, list);
     }
     this.shadow = shadowMesh(vehicles.length * TRACE, 0.6);
-    this.group.add(this.shadow);
+    this.contact = contactMesh(vehicles.length);
+    this.group.add(this.shadow, this.contact);
     vehicles.forEach((_, i) => this.paint(i, 0));
   }
 
@@ -230,7 +236,9 @@ export class Fleet {
       this.m.compose(this.p.set(x + SHADOW.x * h, 0.03, z + SHADOW.z * h), this.q, this.s.set(long, 1, wide));
       this.shadow.setMatrixAt(i * TRACE + k, this.m);
     }
-    this.shadow.instanceMatrix.needsUpdate = true;
+    const lifted = 1 + y * 0.25;
+    this.contact.setMatrixAt(i, this.m.compose(this.p.set(x, 0.035, z), this.q, this.s.set(long * 1.22 * lifted, 1, wide * 1.5 * lifted)));
+    this.shadow.instanceMatrix.needsUpdate = this.contact.instanceMatrix.needsUpdate = true;
   }
 
   hide(i: number) { this.place(i, 0, -500, 0, 0.0001); }
@@ -245,6 +253,7 @@ export class Fleet {
   }
 
   dispose() { for (const list of this.meshes.values()) for (const m of list) { if (m.material !== sign?.material) (m.material as THREE.Material).dispose(); m.dispose(); }
+    this.contact.geometry.dispose(); (this.contact.material as THREE.MeshBasicMaterial).map!.dispose(); (this.contact.material as THREE.Material).dispose(); this.contact.dispose();
     this.shadow.geometry.dispose(); (this.shadow.material as THREE.Material).dispose(); this.shadow.dispose();
   }
 }

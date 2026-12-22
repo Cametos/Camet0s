@@ -4,12 +4,12 @@ import { resample, type Pt } from '../core/shapes';
 import type { Level } from '../core/types';
 
 /** Координаты сцены: x вправо, z (в точках это y) вниз по экрану */
-export const ROAD_WIDTH = 2.16;
+export const ROAD_WIDTH = 2.45;
 /** Остановки стоят наискосок: машина смотрит вверх и немного влево */
 export const TILT = 0.36, STOP_ANGLE = -Math.PI / 2 - TILT;
 /** Точка на оси остановки: `ahead` вперёд от её центра */
 export const alongStop = (p: Pt, ahead: number): Pt => ({ x: p.x + Math.cos(STOP_ANGLE) * ahead, y: p.y + Math.sin(STOP_ANGLE) * ahead });
-const FIGURE_Z = 4.15, STOP_Z = 10.2, OUT_Z = 8.12, LANE_Z = 12.42, LOT_HALF = 5.6, RING = 6.3;
+const FIGURE_Z = 4.05, STOP_Z = 10.1, OUT_Z = 8.12, LANE_Z = 12.1, LOT_HALF = 5, RING = 5.65;
 
 export interface Pose { x: number; y: number; angle: number }
 export interface Layout {
@@ -31,13 +31,13 @@ function entryRoad(figure: Figure, entry: number, center: Pt): Pose[] {
   const from = figurePoint(figure, center, entry);
   const side = Math.abs(from.x - center.x) < 1 ? 0 : Math.sign(from.x - center.x);
   const line = side
-    ? [from, { x: center.x + side * 4.6, y: from.y - 1.3 }, { x: center.x + side * 4.95, y: from.y - 2.6 }, { x: center.x + side * 4.95, y: -5 }]
+    ? [from, { x: center.x + side * 4.3, y: from.y - 1.3 }, { x: center.x + side * 4.5, y: from.y - 2.6 }, { x: center.x + side * 4.5, y: -5 }]
     : [from, { x: center.x, y: -5 }];
   // Замкнутый resample проходит путь туда и обратно, берём первую половину
   const dense = smoothLine(resample([...line, ...line.slice(1, -1).reverse()], 400).slice(0, 200), side ? 9 : 0);
   const out: Pose[] = [];
   // Очередь ждёт у края фигуры и не стоит на дорожке, по которой ходят люди
-  const clear = (p: Pt) => figure.path.every((q) => Math.hypot(p.x - center.x - q.x, p.y - center.y - q.y) > ROAD_WIDTH / 2 + 0.75);
+  const clear = (p: Pt) => figure.path.every((q) => Math.hypot(p.x - center.x - q.x, p.y - center.y - q.y) > ROAD_WIDTH / 2 + 0.8);
   let walked = FIGURE.pitch;
   for (let i = 1; i < dense.length; i++) {
     const a = dense[i - 1], b = dense[i];
@@ -50,16 +50,17 @@ function entryRoad(figure: Figure, entry: number, center: Pt): Pose[] {
 export function layoutOf(level: Level): Layout {
   const figure = figureOf(level.figure, level.roads);
   const center = { x: 0, y: FIGURE_Z };
-  const scale = Math.min(0.95, LOT_HALF / level.lotSize);
   // Объезд проходит вплотную к машинам: чем меньше уровень, тем короче путь
   const reach = Math.max(...level.vehicles.map((v) => {
     const b = boxOf(v), c = Math.abs(Math.cos(b.angle)), s = Math.abs(Math.sin(b.angle));
     return Math.max(Math.abs(v.x) + b.hl * c + b.hw * s, Math.abs(v.y) + b.hl * s + b.hw * c);
   }));
+  // Парковка занимает всё отведённое место, поэтому машины настолько крупные, насколько можно
+  const scale = Math.min(0.95, LOT_HALF / reach);
   const lot = { x: 0, z: LANE_Z + RING };
   return {
     figure, center,
-    field: { x: 0, z: 12.55, w: 13.3, h: 25.3 },
+    field: { x: 0, z: 11.65, w: 11.6, h: 22.6 },
     roads: figure.entries.map((e) => entryRoad(figure, e, center)),
     stops: [...Array.from({ length: level.stops }, (_, i) => i), -1, level.stops].map((i) => ({ x: center.x + (i - (level.stops - 1) / 2) * 2, y: STOP_Z })),
     outZ: OUT_Z, laneZ: LANE_Z,

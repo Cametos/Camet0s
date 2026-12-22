@@ -22,3 +22,21 @@ export function shadowMesh(max: number, round: number): THREE.InstancedMesh {
   mesh.renderOrder = 2;
   return mesh;
 }
+
+/** Мягкое пятно под машиной: из-за него она стоит на земле, а не висит над ней */
+export function contactMesh(max: number): THREE.InstancedMesh {
+  const c = document.createElement('canvas'), g = c.getContext('2d')!, N = 64, img = g.createImageData(N, N);
+  c.width = c.height = N;
+  for (let i = 0; i < N * N; i++) {
+    const x = Math.abs(((i % N) + 0.5) / N - 0.5) * 2, y = Math.abs((Math.floor(i / N) + 0.5) / N - 0.5) * 2;
+    const f = Math.min(1, Math.max(0, (1 - (x ** 5 + y ** 5) ** 0.2) / 0.42));
+    img.data.set([20, 26, 52, 150 * f * f * (3 - 2 * f)], i * 4);
+  }
+  g.putImageData(img, 0, 0);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }), max);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 1;
+  return mesh;
+}

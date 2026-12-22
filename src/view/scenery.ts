@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { rng } from '../core/random';
 import type { Level } from '../core/types';
 import type { Layout } from './layout';
+import { glossy } from './light';
 import { SHADOW } from './shadows';
 import type { Theme } from './theme';
 
@@ -55,7 +56,7 @@ export class Scenery {
 
     // Павильоны по обе стороны от прохода
     const frame = paint('#f7f9fc'), glass = paint('#4f9ff5'), wood = paint('#c98a52');
-    const shelters = [-1, 1].map((side) => ({ x: l.center.x + side * 5.65, z: 6.75 }));
+    const shelters = [-1, 1].map((side) => ({ x: l.center.x + side * 4.85, z: 6.9 }));
     for (const s of shelters) { add(SHELTER.frame, frame, s.x, s.z); add(SHELTER.glass, glass, s.x, s.z); add(SHELTER.wood, wood, s.x, s.z); }
 
     for (const s of shelters) this.spots.push({ x: s.x + 0.3, z: s.z + 0.22, rx: 0.95, rz: 0.45, box: true });
@@ -85,7 +86,13 @@ export class Scenery {
       new THREE.IcosahedronGeometry(0.46, 1).translate(0, 0.8, 0), new THREE.IcosahedronGeometry(0.32, 1).translate(0.27, 0.62, 0.14),
       new THREE.IcosahedronGeometry(0.31, 1).translate(-0.28, 0.65, 0.1), new THREE.IcosahedronGeometry(0.27, 1).translate(0.04, 1.14, -0.04),
     ]);
-    const leaves = paint('#ffffff'), m = new THREE.Matrix4(), tint = new THREE.Color();
+    // Снизу крона темнее, сверху светлее
+    const at = crown.attributes.position, shade: number[] = [];
+    for (let i = 0; i < at.count; i++) { const v = 0.74 + 0.34 * Math.min(1, Math.max(0, (at.getY(i) - 0.35) / 0.95)); shade.push(v, v, v * 0.98); }
+    crown.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
+    const leaves = glossy(new THREE.MeshLambertMaterial({ vertexColors: true }), 0.28);
+    this.owned.push(leaves);
+    const m = new THREE.Matrix4(), tint = new THREE.Color();
     this.owned.push(trunk, crown);
     const trunks = new THREE.InstancedMesh(trunk, wood, trees.length), crowns = new THREE.InstancedMesh(crown, leaves, trees.length);
     trees.forEach((t, i) => {

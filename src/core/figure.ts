@@ -2,7 +2,7 @@ import { normalized, resample, type Pt } from './shapes';
 import type { ShapeName } from './types';
 
 /** Размеры фигуры в единицах сцены. Они задают вместимость, поэтому живут рядом с правилами. */
-export const FIGURE = { rx: 3.1, rz: 2.1, pitch: 0.7, speed: 2 };
+export const FIGURE = { rx: 3.1, rz: 2.15, pitch: 0.76, speed: 2 };
 const POINTS = 480;
 
 export interface Figure {
@@ -34,7 +34,7 @@ function smooth(p: Pt[], radius: number, closed: boolean): Pt[] {
 export const smoothLine = (p: Pt[], radius: number) => smooth(p, radius, false);
 
 /** Самый крутой поворот средней линии. Половина ряда должна помещаться внутри него. */
-const TURN_RADIUS = 1.3;
+const TURN_RADIUS = 1.35;
 export function tightest(p: Pt[]): number {
   const n = p.length, step = 10;
   return Math.min(...p.map((b, i) => {
