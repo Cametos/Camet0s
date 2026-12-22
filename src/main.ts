@@ -21,7 +21,7 @@ try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } cat
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* хранилище недоступно */ } };
 
 /** Видна в меню уровней: по ней понятно, не открыта ли старая копия */
-const VERSION = 7;
+const VERSION = 8;
 
 const canvas = $<HTMLCanvasElement>('scene');
 // На телефонах аппаратное сглаживание почти бесплатно. Встроенной графике компьютера оно стоит
@@ -41,15 +41,19 @@ scene.add(sun);
 let board: Board;
 const sound = new Sound(saved.sound);
 let shown = false, solverTimer = 0, speed = 1, boost = 1;
-/** Когда все машины отправлены, ждать нечего: время само ускоряется */
-const FINALE = 6;
+/** Обычный шаг людей: столько раз быстрее, чем в расчётах правил */
+const WALK = 2;
+/** Когда все машины отправлены, ждать нечего: люди сами ускоряются */
+const FINALE = 4;
 
 /** Приближение: зум и сдвиг в долях от полного вида */
 const view = { zoom: 1, x: 0, y: 0 };
 const BAR = 58;
+/** Размер игрового поля на странице: на компьютере это вертикальная колонка 9:16 */
+const box = { w: 1, h: 1 };
 
 function frameField() {
-  const { field: f } = board.layout, w = innerWidth, h = innerHeight;
+  const { field: f } = board.layout, w = box.w = canvas.clientWidth, h = box.h = canvas.clientHeight;
   renderer.setSize(w, h, false);
   const unit = Math.min(w / f.w, (h - BAR) / (f.h * COS + 0.7)) * view.zoom;
   const halfW = w / 2 / unit, halfH = h / 2 / unit;
@@ -68,15 +72,13 @@ function frameField() {
 
 const pace = new Pace(renderer, PHONE ? 1 : 1.3, () => { if (board) frameField(); });
 
-const isWide = () => innerWidth / Math.max(1, innerHeight - BAR) > 1.15;
-
 function openLevel(id: number, taps: number[] = []) {
   if (board) {
     if (board.level.id !== id) view.zoom = 1;
     scene.remove(board.scene);
     board.dispose();
   }
-  try { board = new Board(levels[id - 1], isWide(), taps); } catch { board = new Board(levels[id - 1], isWide()); }
+  try { board = new Board(levels[id - 1], taps); } catch { board = new Board(levels[id - 1]); }
   scene.add(board.scene);
   board.onSound = (name, value) => sound.play(name, value);
   pace.restart();
@@ -104,11 +106,12 @@ function goBack() {
 }
 
 let hintTimer = 0;
-function hint(text: string) {
+let warned = false;
+function hint(text: string, time = 2200) {
   $('hint').textContent = text;
   $('hint').classList.add('on');
   clearTimeout(hintTimer);
-  hintTimer = window.setTimeout(() => $('hint').classList.remove('on'), 2200);
+  hintTimer = window.setTimeout(() => $('hint').classList.remove('on'), time);
 }
 
 function act(x: number, y: number) {
@@ -128,15 +131,15 @@ function act(x: number, y: number) {
 
 const ray = new THREE.Raycaster(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.3);
 function toFloor(x: number, y: number) {
-  ray.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera);
+  ray.setFromCamera(new THREE.Vector2((x / box.w) * 2 - 1, 1 - (y / box.h) * 2), camera);
   return ray.ray.intersectPlane(floor, new THREE.Vector3());
 }
 
 function zoomAt(x: number, y: number, factor: number) {
   const zoom = Math.min(4, Math.max(1, view.zoom * factor));
-  const before = (camera.right - camera.left) / innerWidth, after = (before * view.zoom) / zoom;
-  view.x += (x - innerWidth / 2) * (before - after);
-  view.y -= (y - (innerHeight + BAR) / 2) * (before - after);
+  const before = (camera.right - camera.left) / box.w, after = (before * view.zoom) / zoom;
+  view.x += (x - box.w / 2) * (before - after);
+  view.y -= (y - (box.h + BAR) / 2) * (before - after);
   view.zoom = zoom;
   frameField();
 }
@@ -145,34 +148,34 @@ function zoomAt(x: number, y: number, factor: number) {
 const fingers = new Map<number, { x: number; y: number; x0: number; y0: number; moved: boolean }>();
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
-  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: false });
+  fingers.set(e.pointerId, { x: e.offsetX, y: e.offsetY, x0: e.offsetX, y0: e.offsetY, moved: false });
   if (fingers.size > 1) for (const f of fingers.values()) f.moved = true;
 });
 canvas.addEventListener('pointermove', (e) => {
   const f = fingers.get(e.pointerId);
   if (!f) return;
-  const dx = e.clientX - f.x, dy = e.clientY - f.y;
+  const dx = e.offsetX - f.x, dy = e.offsetY - f.y;
   const other = [...fingers].find(([id]) => id !== e.pointerId)?.[1];
   if (other) {
-    const was = Math.hypot(f.x - other.x, f.y - other.y), now = Math.hypot(e.clientX - other.x, e.clientY - other.y);
-    zoomAt((e.clientX + other.x) / 2, (e.clientY + other.y) / 2, now / Math.max(1, was));
+    const was = Math.hypot(f.x - other.x, f.y - other.y), now = Math.hypot(e.offsetX - other.x, e.offsetY - other.y);
+    zoomAt((e.offsetX + other.x) / 2, (e.offsetY + other.y) / 2, now / Math.max(1, was));
   }
-  if (Math.hypot(e.clientX - f.x0, e.clientY - f.y0) > 9) f.moved = true;
+  if (Math.hypot(e.offsetX - f.x0, e.offsetY - f.y0) > 9) f.moved = true;
   if (f.moved && view.zoom > 1) {
-    const u = (camera.right - camera.left) / innerWidth / fingers.size;
+    const u = (camera.right - camera.left) / box.w / fingers.size;
     view.x -= dx * u; view.y += dy * u;
     frameField();
   }
-  f.x = e.clientX; f.y = e.clientY;
+  f.x = e.offsetX; f.y = e.offsetY;
 });
 canvas.addEventListener('pointerup', (e) => {
   sound.unlock();
   const f = fingers.get(e.pointerId);
   fingers.delete(e.pointerId);
-  if (f && !f.moved) act(e.clientX, e.clientY);
+  if (f && !f.moved) act(e.offsetX, e.offsetY);
 });
 canvas.addEventListener('pointercancel', (e) => fingers.delete(e.pointerId));
-canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 
 $('open-levels').addEventListener('click', () => {
   $('level-list').replaceChildren(...levels.map((l) => {
@@ -208,6 +211,8 @@ $('sound').addEventListener('click', () => {
 document.addEventListener('visibilitychange', () => sound.pause(document.hidden));
 // Щелчок по любой кнопке тоже открывает звук; на айфоне касание внутри страницы ещё и снимает её замедление
 document.addEventListener('click', () => sound.unlock());
+// Айфон разрешает звук только в touchend и click
+document.addEventListener('touchend', () => sound.unlock(), { passive: true });
 $('fast').addEventListener('click', () => { speed = (speed % 4) + 1; $('fast').textContent = `×${speed}`; $('fast').ariaLabel = `Скорость ×${speed}, нажмите, чтобы сменить`; $('fast').classList.toggle('on', speed > 1); });
 $<HTMLInputElement>('show-fps').addEventListener('change', (e) => { $('fps').hidden = !(e.target as HTMLInputElement).checked; });
 
@@ -230,7 +235,7 @@ function showEnd() {
 const tags = new Map<string, HTMLDivElement>(), spot = new THREE.Vector3();
 const toScreen = (x: number, y: number, z: number) => {
   spot.set(x, y, z).project(camera);
-  return { x: ((spot.x + 1) / 2) * innerWidth, y: ((1 - spot.y) / 2) * innerHeight };
+  return { x: ((spot.x + 1) / 2) * box.w, y: ((1 - spot.y) / 2) * box.h };
 };
 function setText(el: HTMLElement, text: string) { if (el.textContent !== text) el.textContent = text; }
 function drawLabels() {
@@ -260,7 +265,7 @@ function frame(time: number) {
     const step = pace.smooth(dt);
     boost += ((board.finale ? FINALE : 1) - boost) * Math.min(1, step * 2.5);
     const rate = Math.max(speed, boost);
-    board.update(step, rate);
+    board.update(step, rate * WALK);
     renderer.render(scene, camera);
     drawLabels();
   }
@@ -268,11 +273,15 @@ function frame(time: number) {
   if (pace.fps) {
     setText($('fps'), `${Math.round(pace.fps)} из ${Math.round(pace.limit)} к/с`);
     $('slow-device').hidden = pace.limit > 40;
+    // Один раз говорим прямо в игре, если кадры ограничил сам телефон
+    if (PHONE && !warned && pace.limit <= 40 && board.taps.length > 2) {
+      warned = true;
+      hint('Телефон даёт только 30 кадров: выключите энергосбережение', 6000);
+    }
   }
 }
 
 addEventListener('resize', () => {
-  if (isWide() !== board.layout.wide) { view.zoom = 1; if (!shown) openLevel(board.level.id, board.taps); }
   pace.apply();
 });
 openLevel(Math.min(Math.max(1, saved.level), levels.length), saved.taps);
@@ -285,6 +294,6 @@ Object.assign(window, {
     open: openLevel,
     pace, sound,
     stats: () => ({ ...renderer.info.render }),
-    screenOf(i: number) { const p = board.position(i); return toScreen(p.x, 0.3, p.y); },
+    screenOf(i: number) { const p = board.position(i); const at = toScreen(p.x, 0.3, p.y), page = canvas.getBoundingClientRect(); return { x: at.x + page.left, y: at.y + page.top }; },
   },
 });

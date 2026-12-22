@@ -68,7 +68,7 @@ export class Pace {
 
   /** Чёткость под размер окна: не больше двух миллионов точек на компьютере */
   apply() {
-    const cap = this.detail > 1 ? Math.sqrt(2e6 / (innerWidth * innerHeight)) : 2;
+    const cap = this.detail > 1 ? Math.sqrt(2e6 / (this.renderer.domElement.clientWidth * this.renderer.domElement.clientHeight)) : 2;
     this.renderer.setPixelRatio(Math.max(0.8, Math.min(devicePixelRatio * this.detail, 2, cap) * TIERS[this.tier]));
     this.resized();
   }

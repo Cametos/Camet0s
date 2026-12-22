@@ -75,10 +75,9 @@ export class Scenery {
       && shelters.every((s) => Math.abs(s.x - x) > 1.35 || Math.abs(s.z - z) > 1.1)
       && !(Math.abs(x - l.center.x) < 3.4 && Math.abs(z - l.center.y) < 2.1)
       && trees.every((t) => Math.hypot(t.x - x, t.z - z) > 0.85);
-    const right = l.wide ? l.lot.left - 1.3 : l.center.x + 15;
-    for (let i = 0; i < 1600 && trees.length < 46; i++) {
-      const x = l.center.x - 15 + r() * (right - l.center.x + 15);
-      const z = l.wide && r() < 0.35 ? 13.5 + r() * 5 : -4 + r() * 11;
+    for (let i = 0; i < 1600 && trees.length < 30; i++) {
+      const x = l.center.x - 9 + r() * 18;
+      const z = -4 + r() * 11;
       if (free(x, z, 1.3)) trees.push({ x, z, s: 0.75 + r() * 0.45 });
     }
     const trunk = new THREE.CylinderGeometry(0.07, 0.1, 0.5, 6).translate(0, 0.25, 0);

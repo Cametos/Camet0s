@@ -52,10 +52,10 @@ export class Board {
   /** Цветные площадки под машинами: видно, какой цвет сейчас забирают */
   private pads: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[];
 
-  constructor(readonly level: Level, wide: boolean, readonly taps: number[] = []) {
+  constructor(readonly level: Level, readonly taps: number[] = []) {
     this.game = createGame(level);
     this.state = taps.reduce((s, v) => send(this.game, s, v), start(this.game));
-    this.layout = layoutOf(level, wide);
+    this.layout = layoutOf(level);
     this.lag = Array(level.roads).fill(0);
     this.stride = Array(level.roads).fill(0);
     this.sim = new Sim(this.game, this.state, this.layout.figure, (v, stop) => Math.min(LONGEST, Math.max(SHORTEST, this.trackIn(v, stop).length / SPEED)));

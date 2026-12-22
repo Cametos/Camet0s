@@ -45,23 +45,20 @@ export function paintGround(level: Level, l: Layout, theme: Theme, shadows: (c: 
   }
 
   // Проезд с остановками, перед ним тротуар
-  const top = l.outZ - 0.55, bottom = l.laneZ + 0.58, lotLeft = lot.left - 0.6;
-  const roadEnd = l.wide ? lotLeft : x1;
-  rect(x0, top - 0.78, roadEnd - x0, 0.78, PAVING);
-  for (let x = Math.ceil(x0); x < roadEnd; x += 0.8) rect(x, top - 0.78, 0.025, 0.78, '#cfd4df');
-  rect(x0, top - 0.1, roadEnd - x0, 0.1, CURB);
-  rect(x0, top, roadEnd - x0, bottom - top, ASPHALT);
-  if (l.wide) { rect(x0, bottom, roadEnd - x0, 0.1, CURB); rect(x0, bottom + 0.1, roadEnd - x0, 0.45, PAVING); }
+  const top = l.outZ - 0.55, bottom = l.laneZ + 0.58;
+  rect(x0, top - 0.78, x1 - x0, 0.78, PAVING);
+  for (let x = Math.ceil(x0); x < x1; x += 0.8) rect(x, top - 0.78, 0.025, 0.78, '#cfd4df');
+  rect(x0, top - 0.1, x1 - x0, 0.1, CURB);
+  rect(x0, top, x1 - x0, bottom - top, ASPHALT);
 
   // Большая светлая стоянка
-  if (l.wide) { rect(lotLeft, z0, x1 - lotLeft, H, theme.lot); } else { rect(x0, bottom, W, z1 - bottom, theme.lot); }
-  const lotTop = l.wide ? z0 : bottom, from = l.wide ? lotLeft : x0;
+  rect(x0, bottom, W, z1 - bottom, theme.lot);
   for (let k = -4; k <= 4; k++) {
     const x = lot.x + k * 3.1, z = lot.z + k * 3.1;
-    if (x > from) rect(x, lotTop, 0.03, z1 - lotTop, theme.seam);
-    if (z > lotTop) rect(from, z, x1 - from, 0.03, theme.seam);
+    if (x > x0) rect(x, bottom, 0.03, z1 - bottom, theme.seam);
+    if (z > bottom) rect(x0, z, W, 0.03, theme.seam);
   }
-  if (l.wide) { rect(lotLeft - 0.1, z0, 0.1, top - z0, CURB); rect(lotLeft - 0.1, bottom, 0.1, z1 - bottom, CURB); } else rect(x0, bottom - 0.05, W, 0.1, CURB);
+  rect(x0, bottom - 0.05, W, 0.1, CURB);
 
   // Фигура и дороги к ней: сначала бордюр у всех, потом покрытие, чтобы стыки были чистыми
   const path = l.figure.path.map((p) => ({ x: center.x + p.x, y: center.y + p.y }));
@@ -96,7 +93,7 @@ export function paintGround(level: Level, l: Layout, theme: Theme, shadows: (c: 
   const lineZ = (l.outZ + l.laneZ) / 2;
   c.setLineDash([0.45, 0.4]); c.lineCap = 'butt';
   for (const side of [-1, 1]) {
-    const inner = center.x + side * (l.stops.length * 1.05 + 0.4), outer = side < 0 ? x0 : roadEnd;
+    const inner = center.x + side * (l.stops.length * 1.05 + 0.4), outer = side < 0 ? x0 : x1;
     c.beginPath(); c.moveTo(inner, lineZ); c.lineTo(outer, lineZ); stroke(LINE, 0.07);
   }
   c.setLineDash([]);
@@ -116,11 +113,10 @@ export function paintGround(level: Level, l: Layout, theme: Theme, shadows: (c: 
     plane.position.set((ax + bx) / 2 - mesh.position.x, mesh.position.z - (az + bz) / 2, y);
     mesh.add(plane);
   };
-  extend(-FAR, top - 0.78, roadEnd, top - 0.1, PAVING, -0.03);
-  extend(-FAR, top - 0.1, roadEnd, bottom + (l.wide ? 0.1 : 0.05), CURB, -0.025);
-  extend(-FAR, top, roadEnd, bottom, ASPHALT, -0.02);
-  if (l.wide) extend(lotLeft, -FAR, FAR, FAR, theme.lot, -0.015);
-  else { extend(-FAR, bottom + 0.05, FAR, FAR, theme.lot, -0.015); for (const [y, a, b, color] of [[-0.03, top - 0.78, top - 0.1, PAVING], [-0.02, top, bottom, ASPHALT]] as const) extend(roadEnd, a, FAR, b, color, y); }
+  extend(-FAR, top - 0.78, FAR, top - 0.1, PAVING, -0.03);
+  extend(-FAR, top - 0.1, FAR, bottom + 0.05, CURB, -0.025);
+  extend(-FAR, top, FAR, bottom, ASPHALT, -0.02);
+  extend(-FAR, bottom + 0.05, FAR, FAR, theme.lot, -0.015);
   return mesh;
 }
 

@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800&display=swap">
 </head>
 <body>
+<main id="game">
 <canvas id="scene" aria-label="Игровое поле"></canvas>
 <div id="labels" aria-hidden="true"></div>
 <header>
@@ -21,6 +22,7 @@
 <output id="fps" hidden></output>
 <div id="hint" role="status"></div>
 <div id="dead-end" role="status" hidden><p>Отсюда уже не выиграть</p><button type="button" data-back>Вернуть ход</button></div>
+</main>
 
 <dialog id="won"><h2>Уровень пройден</h2><p id="won-text"></p><button id="next" type="button" class="main">Дальше</button><button type="button" data-restart>Сыграть ещё раз</button></dialog>
 <dialog id="stuck"><h2>Тупик</h2><p>Все остановки заняты, и никто не может сесть. Уровень точно проходится.</p><button type="button" class="main" data-back>Вернуться к удачному ходу</button><button type="button" data-restart>Начать заново</button></dialog>

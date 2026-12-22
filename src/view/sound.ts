@@ -14,6 +14,9 @@ export class Sound {
   unlock() {
     if (!this.on) return;
     if (!this.ctx) {
+      // Без этого айфон глушит звук игры вместе со звонком
+      const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+      try { if (session) session.type = 'playback'; } catch { /* старый Safari */ }
       try { this.ctx = new AudioContext(); } catch { return; }
       const { ctx } = this, master = ctx.createGain(), soft = ctx.createDynamicsCompressor();
       master.gain.value = 0.75;
@@ -23,7 +26,13 @@ export class Sound {
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     }
-    if (this.ctx.state !== 'running') void this.ctx.resume().then(() => {
+    if (this.ctx.state === 'running') return;
+    // Safari просыпается, только если прямо в касании что-то проиграть
+    const wake = this.ctx.createBufferSource();
+    wake.buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+    wake.connect(this.ctx.destination);
+    wake.start();
+    void this.ctx.resume().then(() => {
       const p = this.pending;
       this.pending = null;
       if (p && performance.now() - p[2] < 400) this.play(p[0], p[1]);
