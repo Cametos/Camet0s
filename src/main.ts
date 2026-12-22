@@ -405,11 +405,13 @@ function enter(name: string) {
   openLevel(Math.min(Math.max(1, player.level), levels.length), player.taps);
   greet();
 }
-$('hello-form').addEventListener('submit', (e) => {
-  e.preventDefault();
+// Не <form>: внутри чужого окна отправка форм может быть запрещена
+function submitName() {
   const name = $<HTMLInputElement>('hello-name').value.trim();
-  if (name) enter(name);
-});
+  if (name) enter(name); else $('hello-name').focus();
+}
+document.querySelector('#hello-form button')!.addEventListener('click', submitName);
+$('hello-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitName(); });
 
 // Пауза
 $('pause-open').addEventListener('click', () => {

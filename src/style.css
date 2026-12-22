@@ -67,7 +67,7 @@ dialog button:not(.main, .warm) { background: #e6ebf4; }
 label { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; }
 input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--main); }
 
-form { display: grid; gap: 10px; }
+#hello-form { display: grid; gap: 10px; }
 input[type=text] { width: 100%; height: 52px; padding: 0 16px; border: 2px solid #c3ccde; border-radius: 15px; background: #fff; color: var(--ink); font: 500 18px Rubik, system-ui, sans-serif; text-align: center; user-select: text; -webkit-user-select: text; }
 input[type=text]::placeholder { color: #6b7590; }
 #hello-names { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
