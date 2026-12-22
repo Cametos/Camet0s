@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite --host",
     "build": "tsc && vite build",
+    "pages": "vite build && mkdir -p docs && cp dist/index.html docs/index.html",
     "test": "vitest run",
     "levels": "tsx tools/generate.ts"
   },

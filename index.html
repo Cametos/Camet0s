@@ -14,7 +14,7 @@
   <button id="open-levels" type="button"><b id="level-name"></b></button>
   <div>
     <button id="sound" type="button" aria-pressed="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500z" fill="currentColor"/><path class="wave" d="M15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/><path class="cross" d="M16 9.500l5 5M21 9.500l-5 5"/></svg></button>
-    <button id="fast" type="button" aria-pressed="false" aria-label="Ускорить в два раза">×2</button>
+    <button id="fast" type="button" aria-label="Скорость ×1, нажмите, чтобы сменить">×1</button>
     <button id="restart" type="button">Заново</button>
   </div>
 </header>
@@ -25,7 +25,7 @@
 <dialog id="won"><h2>Уровень пройден</h2><p id="won-text"></p><button id="next" type="button" class="main">Дальше</button><button type="button" data-restart>Сыграть ещё раз</button></dialog>
 <dialog id="stuck"><h2>Тупик</h2><p>Все остановки заняты, и никто не может сесть. Уровень точно проходится.</p><button type="button" class="main" data-back>Вернуться к удачному ходу</button><button type="button" data-restart>Начать заново</button></dialog>
 <dialog id="again"><h2>Начать заново?</h2><p>Все ходы на этом уровне пропадут.</p><button type="button" class="main" data-restart>Начать заново</button><button type="button" data-close>Играть дальше</button></dialog>
-<dialog id="levels"><h2>Уровни</h2><div id="level-list"></div><label><input id="show-fps" type="checkbox"> Показывать кадры в секунду</label><p id="slow-device" hidden>Сейчас устройство само даёт игре только 30 кадров в секунду. Чаще всего так работает режим энергосбережения: выключите его и откройте уровень заново.</p><button type="button" class="main" data-close>Закрыть</button></dialog>
+<dialog id="levels"><h2>Уровни</h2><div id="level-list"></div><label><input id="show-fps" type="checkbox"> Показывать кадры в секунду</label><p id="about"></p><p id="slow-device" hidden>Сейчас устройство само даёт игре только 30 кадров в секунду. Чаще всего так работает режим энергосбережения: выключите его и откройте уровень заново.</p><button type="button" class="main" data-close>Закрыть</button></dialog>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

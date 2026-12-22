@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { KINDS, LENGTH, type Kind, type Vehicle } from '../core/types';
+import { SHADOW, shadowMesh } from './shadows';
 
 /** Красный, синий, жёлтый, зелёный, фиолетовый, оранжевый, розовый, бирюзовый, салатовый, бордовый */
 export const COLORS = ['#ee2b35', '#2467ee', '#ffcb05', '#0f9a4a', '#8a35e0', '#ff7a12', '#ff7fc8', '#17c9c4', '#a6e01e', '#84143a'];
@@ -21,17 +22,17 @@ function profile(points: [number, number][], width: number, bevel: number, taper
   });
   s.closePath();
   const depth = width - 2 * bevel;
-  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.6, bevelOffset: -bevel * 0.6, bevelSegments: 2, curveSegments: 3 });
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.6, bevelOffset: -bevel * 0.6, bevelSegments: 1, curveSegments: 2 });
   g.translate(0, 0, -depth / 2);
   if (taper) {
     const p = g.attributes.position, ys = points.map((q) => q[1]), lo = Math.min(...ys), hi = Math.max(...ys);
     for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) * (1 - (taper * (p.getY(i) - lo)) / (hi - lo)));
   }
-  return toCreasedNormals(g.deleteAttribute('uv'), 0.7);
+  return toCreasedNormals(g.deleteAttribute('uv'), 0.95);
 }
 
 const wheel = (x: number, z: number, r: number) =>
-  new THREE.CylinderGeometry(r, r, 0.17, 12).rotateX(Math.PI / 2).translate(x, r, z).toNonIndexed().deleteAttribute('uv');
+  new THREE.CylinderGeometry(r, r, 0.17, 9).rotateX(Math.PI / 2).translate(x, r, z).toNonIndexed().deleteAttribute('uv');
 const block = (x: number, y: number, z: number, l: number, h: number, w: number) =>
   new THREE.BoxGeometry(l, h, w).translate(x, y, z).toNonIndexed().deleteAttribute('uv');
 
@@ -103,6 +104,8 @@ function model(kind: Kind) {
 }
 
 const models = KINDS.map(model);
+/** Высота крыши, от неё зависит длина тени */
+const HEIGHT = [1.12, 1.3, 1.23, 1.46, 1.6];
 
 /** Тёмный текст читается на светлых цветах, белый на остальных */
 export const darkText = (color: number) => ['#ffcb05', '#ff7fc8', '#17c9c4', '#a6e01e', '#ff7a12'].includes(COLORS[color]);
@@ -110,6 +113,7 @@ export const darkText = (color: number) => ['#ffcb05', '#ff7fc8', '#17c9c4', '#a
 /** Все машины одного вида рисуются тремя вызовами, сколько бы их ни было */
 export class Fleet {
   readonly group = new THREE.Group();
+  private shadow: THREE.InstancedMesh;
   private meshes = new Map<Kind, THREE.InstancedMesh[]>();
   private slot: { kind: Kind; n: number; color: THREE.Color }[];
   private m = new THREE.Matrix4();
@@ -133,12 +137,13 @@ export class Fleet {
       const list = models[kind].map((g, i) => {
         const mesh = new THREE.InstancedMesh(g, materials[i], count[kind]);
         mesh.frustumCulled = false;
-        mesh.castShadow = i < 2;
         this.group.add(mesh);
         return mesh;
       });
       this.meshes.set(kind, list);
     }
+    this.shadow = shadowMesh(vehicles.length * 3, 0.3);
+    this.group.add(this.shadow);
     vehicles.forEach((_, i) => this.paint(i, 0));
   }
 
@@ -147,6 +152,14 @@ export class Fleet {
     this.q.setFromAxisAngle(this.up, -angle);
     this.m.compose(this.p.set(x, 0, z), this.q, this.s.set(scale, scale * squash, scale));
     for (const mesh of this.meshes.get(kind)!) { mesh.setMatrixAt(n, this.m); mesh.instanceMatrix.needsUpdate = true; }
+    // Три следа от колёс до крыши складываются в одну вытянутую тень
+    const long = LENGTH[kind] * 0.96 * scale, wide = 0.75 * scale;
+    for (let k = 0; k < 3; k++) {
+      const h = (k / 2) * HEIGHT[kind] * scale;
+      this.m.compose(this.p.set(x + SHADOW.x * h, 0.03, z + SHADOW.z * h), this.q, this.s.set(long, 1, wide));
+      this.shadow.setMatrixAt(i * 3 + k, this.m);
+    }
+    this.shadow.instanceMatrix.needsUpdate = true;
   }
 
   hide(i: number) { this.place(i, 0, -500, 0, 0.0001); }
@@ -158,5 +171,7 @@ export class Fleet {
     mesh.instanceColor!.needsUpdate = true;
   }
 
-  dispose() { for (const list of this.meshes.values()) for (const m of list) { (m.material as THREE.Material).dispose(); m.dispose(); } }
+  dispose() { for (const list of this.meshes.values()) for (const m of list) { (m.material as THREE.Material).dispose(); m.dispose(); }
+    this.shadow.geometry.dispose(); (this.shadow.material as THREE.Material).dispose(); this.shadow.dispose();
+  }
 }

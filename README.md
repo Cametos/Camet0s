@@ -8,6 +8,7 @@ npm run dev      # игра с перезагрузкой при правках
 npm test         # каждый уровень проходится по сохранённому решению
 npm run build    # один файл dist/index.html
 npm run levels   # заново создать src/levels.json
+npm run pages    # собрать docs/index.html для GitHub Pages
 ```
 
 - `src/core`: правила, геометрия, решатель и генератор. Не зависит от графики, одинаково работает в игре, тестах и генераторе.

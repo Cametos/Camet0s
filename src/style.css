@@ -12,7 +12,8 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--ink); outli
 header { position: absolute; inset: 8px 12px auto; display: flex; justify-content: space-between; pointer-events: none; }
 header button { pointer-events: auto; }
 header div { display: flex; gap: 8px; }
-#fast[aria-pressed=true] { background: var(--ink); color: #fff; }
+#fast { min-width: 52px; }
+#fast.on { background: var(--ink); color: #fff; }
 #open-levels { display: flex; align-items: baseline; gap: 10px; padding-block: 14px; }
 
 #labels div { position: absolute; left: 0; top: 0; min-width: 34px; padding: 4px 7px; border-radius: 9px; box-shadow: 0 0 0 2px #fff; font-weight: 800; font-size: 16px; line-height: 1; text-align: center; font-variant-numeric: tabular-nums; }

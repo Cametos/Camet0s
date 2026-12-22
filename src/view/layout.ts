@@ -1,4 +1,4 @@
-import { angleOf } from '../core/geometry';
+import { angleOf, boxOf } from '../core/geometry';
 import { FIGURE, figureOf, smoothLine, type Figure } from '../core/figure';
 import { resample, type Pt } from '../core/shapes';
 import type { Level } from '../core/types';
@@ -20,7 +20,7 @@ export interface Layout {
   outZ: number;
   laneZ: number;
   /** Машины одного размера на парковке, в пути и на остановке */
-  lot: { x: number; z: number; scale: number; ring: number };
+  lot: { x: number; z: number; scale: number; ring: number; left: number };
 }
 
 function entryRoad(from: Pt, center: Pt): Pose[] {
@@ -43,6 +43,12 @@ function entryRoad(from: Pt, center: Pt): Pose[] {
 export function layoutOf(level: Level, wide: boolean): Layout {
   const figure = figureOf(level.figure, level.roads);
   const center = { x: wide ? -6.95 : 0, y: FIGURE_Z };
+  const scale = Math.min(0.95, LOT_HALF / level.lotSize);
+  // Объезд проходит вплотную к машинам: чем меньше уровень, тем короче путь
+  const reach = Math.max(...level.vehicles.map((v) => {
+    const b = boxOf(v), c = Math.abs(Math.cos(b.angle)), s = Math.abs(Math.sin(b.angle));
+    return Math.max(Math.abs(v.x) + b.hl * c + b.hw * s, Math.abs(v.y) + b.hl * s + b.hw * c);
+  }));
   const lot = wide ? { x: 7, z: 6.85 } : { x: 0, z: LANE_Z + RING };
   return {
     wide, figure, center,
@@ -50,7 +56,7 @@ export function layoutOf(level: Level, wide: boolean): Layout {
     roads: figure.entries.map((e) => entryRoad(figurePoint(figure, center, e), center)),
     stops: Array.from({ length: level.stops }, (_, i) => ({ x: center.x + (i - (level.stops - 1) / 2) * 2.1, y: STOP_Z })),
     outZ: OUT_Z, laneZ: LANE_Z,
-    lot: { ...lot, scale: Math.min(0.95, LOT_HALF / level.lotSize), ring: RING },
+    lot: { ...lot, scale, ring: Math.min(RING, reach * scale + 0.55), left: lot.x - RING },
   };
 }
 
@@ -71,7 +77,8 @@ export function driveIn(l: Layout, from: Pt, dir: number, stop: number): Pt[] {
   const t = Math.min(tx, tz), e = { x: from.x + c * t, y: from.y + s * t };
   const at = tz <= tx ? (s < 0 ? e.x - x0 : 2 * W + (x1 - e.x)) : c > 0 ? W + (e.y - z0) : 3 * W + (z1 - e.y);
   // Широкий экран: съезд с левой стороны объезда. Узкий: с верхней, прямо под остановкой.
-  const goal = l.wide ? 3 * W + (z1 - l.laneZ) : target.x - x0;
+  const exitX = Math.min(x1, Math.max(x0, target.x)), exitZ = Math.min(z1, l.laneZ);
+  const goal = l.wide ? 3 * W + (z1 - exitZ) : exitX - x0;
   const forward = (((goal - at) % total) + total) % total, clockwise = forward <= total / 2, span = clockwise ? forward : total - forward;
   const passed = [
     { t: 0, p: { x: x0, y: z0 } }, { t: W, p: { x: x1, y: z0 } }, { t: 2 * W, p: { x: x1, y: z1 } }, { t: 3 * W, p: { x: x0, y: z1 } },
@@ -80,7 +87,11 @@ export function driveIn(l: Layout, from: Pt, dir: number, stop: number): Pt[] {
     .filter(({ d }) => d > 0.01 && d < span - 0.01)
     .sort((a, b) => a.d - b.d)
     .map((q) => q.p);
-  return [from, e, ...passed, ...(l.wide ? [{ x: x0, y: l.laneZ }] : []), { x: target.x, y: l.laneZ }, target];
+  return [
+    from, e, ...passed,
+    ...(l.wide ? [{ x: x0, y: exitZ }, { x: l.lot.left, y: l.laneZ }] : [{ x: exitX, y: z0 }]),
+    { x: target.x, y: l.laneZ }, target,
+  ];
 }
 
 export const driveOut = (l: Layout, stop: number): Pt[] => {

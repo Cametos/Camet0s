@@ -20,9 +20,11 @@ const saved: { level: number; done: number[]; taps: number[]; sound: boolean } =
 try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* хранилище недоступно */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* хранилище недоступно */ } };
 
+/** Видна в меню уровней: по ней понятно, не открыта ли старая копия */
+const VERSION = 5;
+
 const canvas = $<HTMLCanvasElement>('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.shadowMap.enabled = true;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' });
 const scene = new THREE.Scene();
 const sky = new THREE.Color();
 scene.background = sky;
@@ -31,17 +33,13 @@ const TILT = (32 * Math.PI) / 180, COS = Math.cos(TILT), SIN = Math.sin(TILT);
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 140);
 scene.add(new THREE.HemisphereLight('#ffffff', '#b9c4d6', 2.3));
 const sun = new THREE.DirectionalLight('#fff4dd', 2.1);
-sun.shadow.bias = -0.002;
-scene.add(sun, sun.target);
-const shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ color: '#1c2440', opacity: 0.26 }));
-shade.rotation.x = -Math.PI / 2;
-shade.position.y = 0.01;
-shade.receiveShadow = true;
-scene.add(shade);
-
+sun.position.set(-9, 26, -6);
+scene.add(sun);
 let board: Board;
 const sound = new Sound(saved.sound);
-let shown = false, solverTimer = 0, speed = 1;
+let shown = false, solverTimer = 0, speed = 1, boost = 1;
+/** Когда все машины отправлены, ждать нечего: время само ускоряется */
+const FINALE = 6;
 
 /** Приближение: зум и сдвиг в долях от полного вида */
 const view = { zoom: 1, x: 0, y: 0 };
@@ -62,16 +60,10 @@ function frameField() {
   camera.lookAt(f.x, 0, f.z);
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
-  sun.position.set(f.x - 9, 26, f.z - 6);
-  sun.target.position.set(f.x, 0, f.z);
-  const r = Math.max(f.w, f.h) / 2 + 1.5, side = Math.min(f.w, f.h) / 2 + 3;
-  Object.assign(sun.shadow.camera, { left: -(f.w > f.h ? r : side), right: f.w > f.h ? r : side, top: f.w > f.h ? side : r, bottom: -(f.w > f.h ? side : r), near: 1, far: 60 });
-  sun.shadow.camera.updateProjectionMatrix();
-  shade.position.set(f.x, 0.01, f.z);
-  shade.scale.set(f.w + 8, f.h + 8, 1);
+  board.horizon = f.z - camera.top / COS - 0.5;
 }
 
-const pace = new Pace(renderer, sun, () => { if (board) frameField(); });
+const pace = new Pace(renderer, () => { if (board) frameField(); });
 
 const isWide = () => innerWidth / Math.max(1, innerHeight - BAR) > 1.15;
 
@@ -89,6 +81,7 @@ function openLevel(id: number, taps: number[] = []) {
   Object.assign(saved, { level: id, taps: board.taps });
   save();
   shown = false;
+  boost = 1;
   clearTimeout(solverTimer);
   $('dead-end').hidden = true;
   document.querySelectorAll('dialog').forEach((d) => d.close());
@@ -189,6 +182,7 @@ $('open-levels').addEventListener('click', () => {
     b.addEventListener('click', () => (l.id === board.level.id ? $<HTMLDialogElement>('levels').close() : openLevel(l.id)));
     return b;
   }));
+  setText($('about'), `Версия ${VERSION}. Звук: ${sound.state}.`);
   $<HTMLDialogElement>('levels').showModal();
 });
 $('restart').addEventListener('click', () => (board.taps.length > 5 ? $<HTMLDialogElement>('again').showModal() : openLevel(board.level.id)));
@@ -205,12 +199,13 @@ $('sound').addEventListener('click', () => {
   sound.on = saved.sound = !sound.on;
   save();
   sound.unlock();
+  sound.play('full');
   showSound();
 });
 document.addEventListener('visibilitychange', () => sound.pause(document.hidden));
 // Щелчок по любой кнопке тоже открывает звук; на айфоне касание внутри страницы ещё и снимает её замедление
 document.addEventListener('click', () => sound.unlock());
-$('fast').addEventListener('click', () => { speed = 3 - speed; $('fast').setAttribute('aria-pressed', String(speed === 2)); });
+$('fast').addEventListener('click', () => { speed = (speed % 4) + 1; $('fast').textContent = `×${speed}`; $('fast').ariaLabel = `Скорость ×${speed}, нажмите, чтобы сменить`; $('fast').classList.toggle('on', speed > 1); });
 $<HTMLInputElement>('show-fps').addEventListener('change', (e) => { $('fps').hidden = !(e.target as HTMLInputElement).checked; });
 
 function showEnd() {
@@ -259,7 +254,10 @@ function frame(time: number) {
   last = time;
   const draw = pace.tick(time);
   if (draw) {
-    board.update(pace.smooth(dt) * speed);
+    const step = pace.smooth(dt);
+    boost += ((board.finale ? FINALE : 1) - boost) * Math.min(1, step * 2.5);
+    const rate = Math.max(speed, boost);
+    board.update(step * rate, rate);
     renderer.render(scene, camera);
     drawLabels();
   }

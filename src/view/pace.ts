@@ -1,7 +1,7 @@
-import type { DirectionalLight, WebGLRenderer } from 'three';
+import type { WebGLRenderer } from 'three';
 
 /** От чёткой картинки к лёгкой */
-const TIERS = [{ ratio: 2, shadow: 2048 }, { ratio: 1.5, shadow: 1024 }, { ratio: 1.15, shadow: 1024 }, { ratio: 1, shadow: 0 }];
+const TIERS = [1, 0.8, 0.65];
 const PROBE = 14;
 
 /**
@@ -23,7 +23,7 @@ export class Pace {
   private shown = 0;
   private step = 1 / 60;
 
-  constructor(private renderer: WebGLRenderer, private sun: DirectionalLight, private resized: () => void) { this.apply(); }
+  constructor(private renderer: WebGLRenderer, private resized: () => void) { this.apply(); }
 
   /** Вызывается при открытии уровня: короткая пауза в рисовании там не видна */
   restart() { this.probe = []; this.frames = 0; this.slow = 0; this.wait = 2; }
@@ -60,21 +60,14 @@ export class Pace {
     if (!this.before) this.before = this.fps;
     if (this.tier < TIERS.length - 1) { this.tier++; this.wait = 1; }
     else if (this.fps < this.before * 1.15) {
-      // Упрощение не помогло, значит предел задаёт устройство: возвращаем чёткость
-      this.limit = this.fps; this.tier = 0; this.before = 0;
+      // Упрощение не помогло, значит дело не в картинке: возвращаем чёткость
+      this.tier = 0; this.before = 0; this.wait = Infinity;
     } else return;
     this.apply();
   }
 
   private apply() {
-    const { ratio, shadow } = TIERS[this.tier];
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
-    this.sun.castShadow = shadow > 0;
-    if (shadow && this.sun.shadow.mapSize.x !== shadow) {
-      this.sun.shadow.mapSize.set(shadow, shadow);
-      this.sun.shadow.map?.dispose();
-      this.sun.shadow.map = null;
-    }
+    this.renderer.setPixelRatio(Math.max(0.8, Math.min(devicePixelRatio, 2) * TIERS[this.tier]));
     this.resized();
   }
 

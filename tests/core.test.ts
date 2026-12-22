@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { figureOf } from '../src/core/figure';
+import { FIGURE, figureOf } from '../src/core/figure';
 import { boxOf, collision, overlaps } from '../src/core/geometry';
 import { diagonalShare } from '../src/core/generator';
 import { rng } from '../src/core/random';
@@ -71,6 +71,31 @@ describe('готовые уровни', () => {
       expect(count).toEqual(s.onFigure);
       expect(sim.buses.filter((b) => b.left > 0).map((b) => [b.vehicle, b.left])).toEqual(s.parked.map((p) => [p.vehicle, p.left]));
     }
+  });
+});
+
+describe('вход на фигуру', () => {
+  it.each(levels)('уровень $id: свободное место занимают за один круг, ни одна дорога не простаивает', (level) => {
+    const g = createGame(level), figure = figureOf(level.figure, level.roads);
+    const sim = new Sim(g, start(g), figure, () => 0.8), lap = figure.length / FIGURE.speed;
+    const emptyFor = sim.slots.map(() => 0);
+    let worst = 0;
+    const run = (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 30) {
+        sim.step(1 / 30);
+        const waiting = sim.next.some((n) => n < level.rows.length);
+        sim.slots.forEach((slot, i) => {
+          emptyFor[i] = slot || !waiting ? 0 : emptyFor[i] + 1 / 30;
+          worst = Math.max(worst, emptyFor[i]);
+        });
+      }
+    };
+    for (const v of level.solution) {
+      for (let k = 0; !sim.freeStops().length; k++) { run(0.2); if (k > 9000) throw new Error('остановка не освободилась'); }
+      sim.send(v, sim.freeStops()[0]);
+      run(1);
+    }
+    expect(worst).toBeLessThan(lap);
   });
 });
 

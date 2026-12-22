@@ -20,14 +20,15 @@ export class Sim {
   time = 0;
   slots: (Slot | null)[];
   buses: Bus[] = [];
-  next: number;
+  /** Следующий ряд на каждой дороге */
+  next: number[];
   boarded: number;
   private lap: number;
 
   constructor(readonly game: Game, state: State, readonly figure: Figure, private drive: (vehicle: number, stop: number) => number) {
-    const { rows, capacity } = game.level;
+    const { rows, capacity, roads } = game.level;
     this.lap = figure.length / FIGURE.speed;
-    this.next = state.entered;
+    this.next = Array.from({ length: roads }, (_, r) => state.entered + ((r - (state.entered % roads) + roads) % roads));
     this.boarded = boarded(state);
     // На фигуре остаются последние из вошедших рядов каждого цвета
     const keep = state.onFigure.slice();
@@ -60,7 +61,7 @@ export class Sim {
   get empty() { return this.buses.every((b) => this.time > b.leaveAt + CLEAR_STOP); }
 
   step(dt: number): SimEvent[] {
-    const events: SimEvent[] = [], { rows, roads } = this.game.level, { gate, entries } = this.figure;
+    const events: SimEvent[] = [], { rows, capacity } = this.game.level, { gate, entries } = this.figure;
     const before = this.time;
     this.time += dt;
     const passes = (slot: number, at: number) => Math.floor(this.position(slot, before) - at) !== Math.floor(this.position(slot) - at);
@@ -78,10 +79,15 @@ export class Sim {
           events.push({ type: 'board', row: slot.row, slot: i, bus, color: slot.color });
         }
       }
-      if (!this.slots[i] && this.next < rows.length && passes(i, entries[this.next % roads])) {
-        const row = this.next++;
+      // Все ряды до этого номера войдут при любом порядке, поэтому дороги не ждут друг друга:
+      // свободное место занимает первая дорога, мимо которой оно проходит
+      const limit = Math.min(rows.length, this.boarded + capacity);
+      for (let r = 0; r < this.next.length && !this.slots[i]; r++) {
+        const row = this.next[r];
+        if (row >= limit || !passes(i, entries[r])) continue;
+        this.next[r] += this.next.length;
         this.slots[i] = { row, color: rows[row], since: this.time };
-        events.push({ type: 'join', row, slot: i, road: row % roads });
+        events.push({ type: 'join', row, slot: i, road: r });
       }
     }
     return events;

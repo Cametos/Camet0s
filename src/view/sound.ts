@@ -6,6 +6,8 @@ export class Sound {
   private out!: AudioNode;
   private noise!: AudioBuffer;
   private nextPop = 0;
+  /** Звук, который попросили, пока браузер ещё включал аудио */
+  private pending: [SoundName, number, number] | null = null;
   constructor(public on: boolean) {}
 
   /** Браузер разрешает звук только после касания, поэтому вызывается из обработчика нажатия */
@@ -21,7 +23,17 @@ export class Sound {
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     }
-    if (this.ctx.state !== 'running') void this.ctx.resume();
+    if (this.ctx.state !== 'running') void this.ctx.resume().then(() => {
+      const p = this.pending;
+      this.pending = null;
+      if (p && performance.now() - p[2] < 400) this.play(p[0], p[1]);
+    });
+  }
+
+  /** Что сейчас со звуком, словами для меню */
+  get state() {
+    if (!this.on) return 'выключен кнопкой';
+    return !this.ctx ? 'включится после первого нажатия' : this.ctx.state === 'running' ? 'работает' : 'заблокирован браузером';
   }
 
   pause(hidden: boolean) {
@@ -30,7 +42,8 @@ export class Sound {
 
   /** `value` от 0 до 1: заполненность для хлопка, размер машины для мотора */
   play(name: SoundName, value = 0) {
-    if (!this.on || this.ctx?.state !== 'running') return;
+    if (!this.on || !this.ctx) return;
+    if (this.ctx.state !== 'running') { this.pending = [name, value, performance.now()]; return; }
     const t = this.ctx.currentTime;
     if (name === 'pop') {
       // Хлопки идут ровной дробью, а не слипаются

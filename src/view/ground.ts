@@ -12,7 +12,7 @@ const EMBLEM: Record<ShapeName, string> = {
 };
 
 /** Вся разметка рисуется один раз в текстуру, поэтому в кадре это один прямоугольник */
-export function paintGround(level: Level, l: Layout, theme: Theme): THREE.Mesh {
+export function paintGround(level: Level, l: Layout, theme: Theme, shadows: (c: CanvasRenderingContext2D) => void): THREE.Mesh {
   const { field: f, center, lot } = l;
   const x0 = f.x - f.w / 2 - PAD.side, z0 = f.z - f.h / 2 - PAD.top;
   const W = f.w + 2 * PAD.side, H = f.h + PAD.top + PAD.bottom, x1 = x0 + W, z1 = z0 + H;
@@ -45,7 +45,7 @@ export function paintGround(level: Level, l: Layout, theme: Theme): THREE.Mesh {
   }
 
   // Проезд с остановками, перед ним тротуар
-  const top = l.outZ - 0.55, bottom = l.laneZ + 0.58, lotLeft = lot.x - lot.ring - 0.6;
+  const top = l.outZ - 0.55, bottom = l.laneZ + 0.58, lotLeft = lot.left - 0.6;
   const roadEnd = l.wide ? lotLeft : x1;
   rect(x0, top - 0.78, roadEnd - x0, 0.78, PAVING);
   for (let x = Math.ceil(x0); x < roadEnd; x += 0.8) rect(x, top - 0.78, 0.025, 0.78, '#cfd4df');
@@ -100,6 +100,8 @@ export function paintGround(level: Level, l: Layout, theme: Theme): THREE.Mesh {
     c.beginPath(); c.moveTo(inner, lineZ); c.lineTo(outer, lineZ); stroke(LINE, 0.07);
   }
   c.setLineDash([]);
+
+  shadows(c);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
